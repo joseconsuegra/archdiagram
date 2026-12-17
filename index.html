@@ -319,7 +319,7 @@
   "type": "arrow",
   "source": "crm",                        // Existing box ID
   "target": "erp",                        // Existing box ID
-  "arrowType": "->",                      // "->" (source->target), "<-" (target->source), "<->" (bidirectional)
+  "arrowType": "->",                      // 2- or 3-char string: "&lt;-", "-&gt;", or "&lt;-&gt;"
   "color": "#00a651",
   "items": ["New Orders", "Customer Updates"]
 }</pre>
@@ -486,11 +486,30 @@
     // =========================================================================
     // 3. UTILITIES, MODEL HELPERS & VALIDATION
     // =========================================================================
+    const VALID_ARROW_TYPES = ['<-', '->', '<->'];
+
     function getBoxX(box) { return box.position && typeof box.position.x === 'number' ? box.position.x : box.x; }
     function getBoxY(box) { return box.position && typeof box.position.y === 'number' ? box.position.y : box.y; }
     function getBoxW(box) { return box.size && typeof box.size.w === 'number' ? box.size.w : box.w; }
     function getBoxH(box) { return box.size && typeof box.size.h === 'number' ? box.size.h : box.h; }
-    function getArrowType(arrow) { return ['->', '<-', '<->'].includes(arrow.arrowType) ? arrow.arrowType : (['->', '<-', '<->'].includes(arrow.type) ? arrow.type : '->'); }
+
+    /**
+     * Strictly parses the 2- or 3-character arrow direction ("<-", "->", or "<->").
+     * Returns null if missing or invalid.
+     */
+    function parseArrowType(arrow) {
+      if (typeof arrow.arrowType === 'string' && VALID_ARROW_TYPES.includes(arrow.arrowType)) {
+        return arrow.arrowType;
+      }
+      if (arrow.arrowType === undefined && typeof arrow.type === 'string' && VALID_ARROW_TYPES.includes(arrow.type)) {
+        return arrow.type;
+      }
+      return null;
+    }
+
+    function getArrowType(arrow) {
+      return parseArrowType(arrow) || '->';
+    }
 
     function setBoxPos(box, x, y) {
       if (box.position && typeof box.position === 'object') {
@@ -694,9 +713,9 @@
           errors.push({ line, index, field: 'target', message: `Target box "${item.target}" does not exist.` });
           ok = false;
         }
-        const arrowType = ['->', '<-', '<->'].includes(item.arrowType) ? item.arrowType : item.type;
-        if (!['->', '<-', '<->'].includes(arrowType)) {
-          errors.push({ line, index, field: 'arrowType', message: 'Arrow type must be "->", "<-", or "<->".' });
+        const arrowType = parseArrowType(item);
+        if (!arrowType) {
+          errors.push({ line, index, field: 'arrowType', message: 'Arrow "arrowType" must be a 2- or 3-character string: "<-", "->", or "<->".' });
           ok = false;
         }
         if (!isValidCSSColor(item.color)) {
@@ -1833,7 +1852,9 @@
             const otherBox = allBoxes.find(b => b.item.id === otherId);
             const otherLabel = otherBox ? `${otherId} (${otherBox.item.title})` : otherId;
             const t = getArrowType(it);
-            let dirBadge = t === '<->' ? 'Bidirectional <->' : ((isOut && t === '->') || (!isOut && t === '<-') ? 'Outgoing ->' : 'Incoming <-');
+            let dirBadge = t === '<->'
+              ? 'Bidirectional (&lt;-&gt;)'
+              : ((isOut && t === '->') || (!isOut && t === '<-') ? 'Outgoing (-&gt;)' : 'Incoming (&lt;-)');
             return `
               <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 hover:border-blue-400 bg-slate-50 cursor-pointer transition group" data-select-arrow="${idx}">
                 <div class="min-w-0 flex-1">
@@ -1930,9 +1951,9 @@
               <select id="newArrowTarget" class="w-full px-2 py-1.5 bg-white border border-blue-200 rounded-lg text-xs">${otherBoxesOptions}</select>
               <div class="flex gap-1.5">
                 <select id="newArrowType" class="px-2 py-1.5 bg-white border border-blue-200 rounded-lg text-xs">
-                  <option value="->">Outgoing (->)</option>
-                  <option value="<-">Incoming (<-)</option>
-                  <option value="<->">Bidirectional (<->)</option>
+                  <option value="->">Outgoing (-&gt;)</option>
+                  <option value="<-">Incoming (&lt;-)</option>
+                  <option value="<->">Bidirectional (&lt;-&gt;)</option>
                 </select>
                 <button id="btnAddConnectedArrow" type="button" class="flex-1 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition">+ Add arrow</button>
               </div>
@@ -2071,7 +2092,8 @@
       if (btnAddConn) {
         btnAddConn.addEventListener('click', () => {
           const targetId = document.getElementById('newArrowTarget').value;
-          const arrowType = document.getElementById('newArrowType').value;
+          const rawArrowType = document.getElementById('newArrowType').value;
+          const arrowType = VALID_ARROW_TYPES.includes(rawArrowType) ? rawArrowType : '->';
           diagramItems.push({ type: 'arrow', source: box.id, target: targetId, arrowType, color: box.color || '#00a651', items: [] });
           commitVisualChange(true);
           showToast('Arrow added');
@@ -2122,9 +2144,9 @@
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Arrow Type</label>
             <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
-              <button type="button" data-arrow-type="->" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">-></button>
-              <button type="button" data-arrow-type="<-" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '<-' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"><-</button>
-              <button type="button" data-arrow-type="<->" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '<->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"><-></button>
+              <button type="button" data-arrow-type="<-" class="arrow-type-btn py-1.5 rounded-lg font-mono-code font-semibold transition ${curType === '<-' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">&lt;-</button>
+              <button type="button" data-arrow-type="->" class="arrow-type-btn py-1.5 rounded-lg font-mono-code font-semibold transition ${curType === '->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">-&gt;</button>
+              <button type="button" data-arrow-type="<->" class="arrow-type-btn py-1.5 rounded-lg font-mono-code font-semibold transition ${curType === '<->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">&lt;-&gt;</button>
             </div>
           </div>
         </div>
@@ -2156,11 +2178,9 @@
       propertiesContent.querySelectorAll('.arrow-type-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const val = btn.getAttribute('data-arrow-type');
-          if (arrow.arrowType !== undefined || arrow.type === 'arrow') {
-            arrow.arrowType = val;
-          } else {
-            arrow.type = val;
-          }
+          if (!VALID_ARROW_TYPES.includes(val)) return;
+          arrow.type = 'arrow';
+          arrow.arrowType = val;
           commitVisualChange(true);
         });
       });
