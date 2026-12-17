@@ -83,11 +83,11 @@ The diagram is defined as a root **JSON Array** (`[ ... ]`) containing `box` and
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `type` | `"arrow"` | Yes | Entity discriminator. |
-| `source` | `string` | Yes | `id` of the origin box. |
-| `target` | `string` | Yes | `id` of the destination box. |
-| `arrowType` | `"->"` \| `"<-"` \| `"<->"` | Yes | Direction: source→target, target→source, or bidirectional. |
-| `color` | `string` | Yes | Stroke and arrowhead color (HEX or CSS color name). |
-| `items` | `string[]` | No | Bullet list of data flows/labels rendered alongside the arrow. |
+| source | string | Yes | id of the origin box. |
+| target | string | Yes | id of the destination box. |
+| arrowType | "<-", "->", or "<->" | Yes | 2- or 3-character string specifying direction: "<-" (target → source), "->" (source → target), or "<->" (bidirectional). |
+| color | string | Yes | Stroke and arrowhead color (HEX or CSS color name). |
+| items | string[] | No | Bullet list of data flows/labels rendered alongside the arrow. |
 
 ### Minimal Example
 
