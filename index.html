@@ -1,0 +1,2376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ArchDiagram JSON — Visual &amp; Code Editor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    /* Code editor with synchronized line numbers */
+    .editor-wrapper {
+      position: relative;
+      display: flex;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    .line-numbers {
+      width: 48px;
+      padding: 14px 6px 14px 4px;
+      text-align: right;
+      background: #1e293b;
+      color: #64748b;
+      font-size: 12.5px;
+      line-height: 20px;
+      user-select: none;
+      overflow: hidden;
+      border-right: 1px solid #334155;
+      flex-shrink: 0;
+    }
+    .line-num-item {
+      height: 20px;
+      padding-right: 4px;
+      border-radius: 3px;
+    }
+    .line-num-error {
+      background-color: rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      font-weight: 700;
+    }
+    .code-area-container {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      overflow: hidden;
+    }
+    .error-highlight-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 20px;
+      background-color: rgba(239, 68, 68, 0.22);
+      border-left: 3px solid #ef4444;
+      pointer-events: none;
+      display: none;
+      z-index: 1;
+    }
+    #jsonEditor {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      padding: 14px 14px 14px 10px;
+      background: transparent;
+      color: #e2e8f0;
+      border: none;
+      outline: none;
+      resize: none;
+      font-size: 12.5px;
+      line-height: 20px;
+      white-space: pre;
+      overflow: auto;
+      tab-size: 2;
+    }
+    /* Viewer background with optional grid */
+    .viewer-bg {
+      background-color: #f1f5f9;
+    }
+    .viewer-bg.show-grid {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    /* Resizable pane divider */
+    .resizer {
+      width: 5px;
+      background: #cbd5e1;
+      cursor: col-resize;
+      transition: background 0.15s;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .resizer:hover, .resizer.dragging {
+      background: #3b82f6;
+    }
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #64748b; border-radius: 4px; }
+    .light-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; }
+    /* Toast animation */
+    @keyframes slideInUp {
+      from { transform: translateY(14px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .toast-anim { animation: slideInUp 0.2s ease-out forwards; }
+    /* Interactive SVG elements */
+    svg { user-select: none; }
+    .box-group { cursor: move; }
+    .arrow-hit { cursor: pointer; }
+  </style>
+</head>
+<body class="h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- TOP TOOLBAR                                                           -->
+  <!-- ===================================================================== -->
+  <header class="bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm z-30">
+    <!-- Brand + Editor Toggle -->
+    <div class="flex items-center gap-2">
+      <button id="btnToggleEditor" title="Show / Hide JSON editor" class="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <line x1="9" y1="3" x2="9" y2="21"/>
+        </svg>
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            <path d="M10 6.5h5.5a2 2 0 0 1 2 2V14"></path>
+          </svg>
+        </div>
+        <span class="text-sm font-bold text-slate-800 tracking-tight">ArchDiagram JSON</span>
+        <!-- Version badge with tooltip showing app and library versions -->
+        <div class="relative group inline-flex items-center">
+          <span id="versionLabel" class="px-1.5 py-0.5 text-[10px] font-semibold font-mono-code text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md cursor-help transition">
+            v1.0.0
+          </span>
+          <div id="versionTooltip" role="tooltip" class="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-0 top-full mt-2 w-64 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11px] leading-relaxed shadow-xl border border-slate-700 z-50">
+            <!-- Populated dynamically on load -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Creation Actions -->
+    <div class="flex items-center gap-1.5">
+      <button id="btnAddBox" class="px-2.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition shadow-sm flex items-center gap-1">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Add Box
+      </button>
+      <button id="btnAddArrow" class="px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition flex items-center gap-1">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        Add Arrow
+      </button>
+      <span id="crossingsBadge" title="Number of arrow crossings" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+        0 crossings
+      </span>
+    </div>
+
+    <!-- Zoom & Grid Controls -->
+    <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg p-0.5">
+      <button id="btnZoomOut" title="Zoom out" class="w-6 h-6 flex items-center justify-center rounded hover:bg-white text-slate-700 font-bold text-xs">−</button>
+      <span id="zoomLabel" class="px-1.5 text-xs font-semibold text-slate-700 min-w-[42px] text-center">100%</span>
+      <button id="btnZoomIn" title="Zoom in" class="w-6 h-6 flex items-center justify-center rounded hover:bg-white text-slate-700 font-bold text-xs">+</button>
+      <button id="btnZoomFit" title="Fit to screen" class="px-2 h-6 text-[11px] font-medium rounded hover:bg-white text-blue-600">Fit</button>
+      <button id="btnToggleGrid" title="Show/Hide grid" class="px-1.5 h-6 text-[11px] font-medium rounded bg-white text-slate-700 shadow-xs">Grid</button>
+    </div>
+
+    <!-- Code & Export Tools -->
+    <div class="flex items-center gap-1.5">
+      <button id="btnFormat" title="Format JSON" class="px-2 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+        Format
+      </button>
+      <button id="btnBase64Tool" title="Convert local image to Base64" class="px-2 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+        Base64
+      </button>
+      <button id="btnGuide" title="Syntax guide" class="px-2 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+        Guide
+      </button>
+      <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+      <button id="btnDownloadPNG" class="px-2 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg transition">PNG</button>
+      <button id="btnDownloadSVG" class="px-2 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition">SVG</button>
+      <button id="btnDownloadJPG" class="px-2 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition">JPG</button>
+      <button id="btnCopyClipboard" class="px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-amber-400 hover:bg-amber-500 rounded-lg transition">Copy</button>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN 3-PANE WORKSPACE                                                 -->
+  <!-- ===================================================================== -->
+  <main id="mainContainer" class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT PANE: JSON Code Editor -->
+    <aside id="leftPane" class="flex flex-col h-full w-[360px] min-w-[240px] max-w-[60vw] bg-slate-900 border-r border-slate-700 flex-shrink-0">
+      <div class="bg-slate-800 border-b border-slate-700 px-3 py-2 flex items-center justify-between text-xs gap-2">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-slate-200 tracking-wide">JSON</span>
+          <span id="statusBadge" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Valid</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="entityStats" class="text-slate-400 text-[11px]">0 boxes · 0 arrows</span>
+          <button id="btnCopyCode" title="Copy JSON code to clipboard" class="px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-700 hover:bg-slate-600 border border-slate-600 rounded-md transition flex items-center gap-1">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            Copy JSON
+          </button>
+        </div>
+      </div>
+      <div class="editor-wrapper flex-1">
+        <div id="lineNumbers" class="line-numbers font-mono-code">1</div>
+        <div class="code-area-container">
+          <div id="errorHighlightBar" class="error-highlight-bar"></div>
+          <textarea id="jsonEditor" class="font-mono-code" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Resizable Divider -->
+    <div id="resizer" class="resizer" title="Drag to resize editor"></div>
+
+    <!-- CENTER PANE: Interactive SVG Canvas / Error Panel -->
+    <section id="centerPane" class="flex-1 h-full relative viewer-bg show-grid overflow-hidden">
+      <!-- Pan & Zoom Viewport -->
+      <div id="viewport" class="w-full h-full overflow-hidden cursor-grab active:cursor-grabbing relative flex items-center justify-center">
+        <div id="svgStage" class="origin-center" style="transform: translate(0px, 0px) scale(1);">
+          <!-- Dynamically injected SVG -->
+        </div>
+      </div>
+
+      <!-- Floating Canvas Hint -->
+      <div id="canvasHint" class="absolute bottom-3 left-3 z-10 bg-white/90 backdrop-blur border border-slate-200 text-slate-500 text-[11px] px-2.5 py-1 rounded-lg shadow-xs pointer-events-none">
+        Click a box or arrow to edit · Drag background to pan · Scroll to zoom
+      </div>
+
+      <!-- Error Panel (replaces diagram when JSON is invalid) -->
+      <div id="errorPanel" class="hidden absolute inset-0 z-20 bg-slate-50/95 backdrop-blur-sm p-6 overflow-y-auto flex items-start justify-center">
+        <div class="w-full max-w-2xl bg-white border border-red-200 rounded-2xl shadow-lg overflow-hidden my-auto">
+          <div class="bg-red-50 border-b border-red-200 px-5 py-4 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center flex-shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="errorPanelTitle" class="text-base font-bold text-red-800">JSON Code Error</h2>
+              <p id="errorPanelSubtitle" class="text-xs text-red-600">Fix the issues listed below to render the diagram.</p>
+            </div>
+          </div>
+          <div id="errorList" class="p-5 space-y-3 max-h-[60vh] overflow-y-auto"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: Contextual Properties Sheet -->
+    <aside id="propertiesPane" class="hidden w-[330px] flex-shrink-0 h-full bg-white border-l border-slate-200 shadow-lg flex flex-col z-20">
+      <!-- Header -->
+      <div class="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span id="propBadge" class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-md bg-blue-100 text-blue-700">Box</span>
+          <h3 id="propTitle" class="text-sm font-bold text-slate-800 truncate max-w-[180px]">Properties</h3>
+        </div>
+        <button id="btnCloseProps" title="Close properties (Deselect)" class="w-7 h-7 rounded-lg hover:bg-slate-200 text-slate-500 flex items-center justify-center transition">✕</button>
+      </div>
+      <!-- Dynamic Content -->
+      <div id="propertiesContent" class="flex-1 overflow-y-auto light-scroll p-4 space-y-4 text-xs"></div>
+    </aside>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: SYNTAX GUIDE                                                   -->
+  <!-- ===================================================================== -->
+  <div id="modalGuide" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="font-bold text-slate-800 text-base">JSON Syntax Guide</h3>
+        <button class="close-modal text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs text-slate-700">
+        <p>The document is a <strong>JSON Array</strong> <code class="bg-slate-100 px-1.5 py-0.5 rounded">[ ... ]</code> containing <code class="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-semibold">"box"</code> and <code class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">"arrow"</code> objects.</p>
+        <div>
+          <h4 class="font-bold text-sm text-slate-900 mb-1.5">1. Box</h4>
+          <pre class="bg-slate-900 text-slate-100 p-3 rounded-xl font-mono-code text-[11px] overflow-x-auto">{
+  "type": "box",
+  "id": "crm",
+  "title": "CRM System",
+  "position": { "x": 40, "y": 60 },
+  "size": { "w": 205, "h": 260 },         // Optional (auto-sized if omitted)
+  "color": "#00a651",                     // HEX or CSS color name ("red", "navy"...)
+  "items": ["Customers", "Accounts", "Orders"],
+  "icon": "data:image/svg+xml;base64,..." // Optional (PNG/JPG/SVG base64)
+}</pre>
+        </div>
+        <div>
+          <h4 class="font-bold text-sm text-slate-900 mb-1.5">2. Arrow</h4>
+          <pre class="bg-slate-900 text-slate-100 p-3 rounded-xl font-mono-code text-[11px] overflow-x-auto">{
+  "type": "arrow",
+  "source": "crm",                        // Existing box ID
+  "target": "erp",                        // Existing box ID
+  "arrowType": "->",                      // "->" (source->target), "<-" (target->source), "<->" (bidirectional)
+  "color": "#00a651",
+  "items": ["New Orders", "Customer Updates"]
+}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: IMAGE TO BASE64 CONVERTER                                      -->
+  <!-- ===================================================================== -->
+  <div id="modalBase64" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="font-bold text-slate-800 text-base">Image to Base64 Converter</h3>
+        <button class="close-modal text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs text-slate-700">
+        <p>Select a local PNG, JPG, or SVG file to generate a Base64 string ready to paste into the <code class="bg-slate-100 px-1 py-0.5 rounded">icon</code> field.</p>
+        <label class="block text-center py-6 px-4 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl cursor-pointer bg-slate-50 hover:bg-blue-50/40 transition">
+          <span class="font-semibold text-blue-600">Click to select an image</span>
+          <input id="base64FileInput" type="file" accept="image/png,image/jpeg,image/svg+xml" class="hidden" />
+        </label>
+        <div id="base64PreviewWrap" class="hidden flex items-center justify-center p-3 bg-slate-50 rounded-xl border border-slate-200">
+          <img id="base64PreviewImg" class="max-h-20 object-contain" alt="Preview" />
+        </div>
+        <textarea id="base64Output" readonly rows="4" placeholder="data:image/...;base64,... will appear here" class="w-full p-2.5 border border-slate-200 rounded-xl font-mono-code text-[11px] bg-slate-50 focus:outline-none"></textarea>
+        <div class="flex justify-end">
+          <button id="btnCopyBase64" type="button" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition">Copy Base64</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. BASE64 ICONS AND SIMPLE DEFAULT 3-BOX EXAMPLE
+    // =========================================================================
+    function svgToBase64(svgStr) {
+      return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgStr)));
+    }
+
+    const ICON_CLOUD = svgToBase64(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 76"><path d="M48 12c9.5 0 17.6 5.8 21 14 2.8-1.3 5.9-2 9.2-2 12.1 0 21.8 9.8 21.8 22s-9.7 22-21.8 22H31c-11.6 0-21-9.4-21-21 0-10.3 7.4-18.9 17.2-20.7C30.4 17.8 38.5 12 48 12z" fill="#00A1E0"/><text x="60" y="49" text-anchor="middle" fill="#FFFFFF" font-family="Inter, Segoe UI, sans-serif" font-size="14" font-weight="700">CRM</text></svg>`);
+    const ICON_DATABASE = svgToBase64(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 64"><ellipse cx="60" cy="14" rx="28" ry="9" fill="#0B4F8A"/><path d="M32 14v34c0 5 12.5 9 28 9s28-4 28-9V14" fill="#1D6FA5"/><ellipse cx="60" cy="14" rx="28" ry="9" fill="#3B82F6"/><path d="M32 26c0 5 12.5 9 28 9s28-4 28-9" fill="none" stroke="#DBEAFE" stroke-width="2"/><path d="M32 38c0 5 12.5 9 28 9s28-4 28-9" fill="none" stroke="#DBEAFE" stroke-width="2"/></svg>`);
+    const ICON_ANALYTICS = svgToBase64(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 56"><rect x="26" y="28" width="14" height="22" rx="2" fill="#A78BFA"/><rect x="48" y="18" width="14" height="32" rx="2" fill="#8B5CF6"/><rect x="70" y="8" width="14" height="42" rx="2" fill="#6D28D9"/><line x1="18" y1="50" x2="96" y2="50" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/></svg>`);
+
+    const DEFAULT_DIAGRAM_DATA = [
+      {
+        type: "box",
+        id: "crm",
+        title: "CRM System",
+        position: { x: -179, y: 187 },
+        size: { w: 205, h: 393 },
+        color: "#00a651",
+        items: ["Customers", "Accounts", "Orders"],
+        icon: ICON_CLOUD
+      },
+      {
+        type: "box",
+        id: "erp",
+        title: "ERP Core",
+        position: { x: 721, y: 244 },
+        size: { w: 205, h: 325 },
+        color: "#0b4f8a",
+        items: ["Product Master", "Inventory", "Billing"],
+        icon: ICON_DATABASE
+      },
+      {
+        type: "box",
+        id: "analytics",
+        title: "Analytics Hub",
+        position: { x: 241, y: 498 },
+        size: { w: 205, h: 200 },
+        color: "#dc2626",
+        items: ["KPI Dashboard", "Sales Forecast"],
+        icon: ICON_ANALYTICS
+      },
+      {
+        type: "arrow",
+        source: "crm",
+        target: "erp",
+        arrowType: "->",
+        color: "#00a651",
+        items: ["New Orders", "Customer Updates"]
+      },
+      {
+        type: "arrow",
+        source: "crm",
+        target: "erp",
+        arrowType: "<-",
+        color: "#0b4f8a",
+        items: ["Order Status", "Pricing"]
+      },
+      {
+        type: "arrow",
+        source: "crm",
+        target: "analytics",
+        arrowType: "->",
+        color: "#00a651",
+        items: ["Sales Activity"]
+      },
+      {
+        type: "arrow",
+        source: "erp",
+        target: "analytics",
+        arrowType: "<->",
+        color: "#dc2626",
+        items: ["KPI Targets", "Financials"]
+      }
+    ];
+
+    const QUICK_COLORS = [
+      { name: "Green", hex: "#00a651" },
+      { name: "Navy Blue", hex: "#0b4f8a" },
+      { name: "Red", hex: "#dc2626" },
+      { name: "Orange", hex: "#ea580c" },
+      { name: "Slate", hex: "#475569" },
+      { name: "Purple", hex: "#7c3aed" }
+    ];
+
+    // =========================================================================
+    // 2. CENTRAL STATE & DOM REFERENCES
+    // =========================================================================
+    let diagramItems = []; // Source-of-truth JSON array when valid
+    let selectedItem = null; // null | { kind: 'box', index: number } | { kind: 'arrow', index: number }
+    let isSyncingFromVisual = false; // Prevents recursive update loops
+    let currentSvgElement = null;
+    let currentSvgViewBox = { x: 0, y: 0, w: 1200, h: 800 };
+    let highlightedErrorLine = null;
+
+    // Pan & Zoom state
+    let scale = 1;
+    let panX = 0;
+    let panY = 0;
+
+    // Canvas interaction state (pan background, move box, resize box)
+    let interaction = null; // { mode: 'pan'|'move'|'resize', ... }
+    let didDrag = false;
+
+    const jsonEditor = document.getElementById('jsonEditor');
+    const lineNumbers = document.getElementById('lineNumbers');
+    const errorHighlightBar = document.getElementById('errorHighlightBar');
+    const statusBadge = document.getElementById('statusBadge');
+    const entityStats = document.getElementById('entityStats');
+    const svgStage = document.getElementById('svgStage');
+    const viewport = document.getElementById('viewport');
+    const centerPane = document.getElementById('centerPane');
+    const errorPanel = document.getElementById('errorPanel');
+    const errorPanelTitle = document.getElementById('errorPanelTitle');
+    const errorPanelSubtitle = document.getElementById('errorPanelSubtitle');
+    const errorList = document.getElementById('errorList');
+    const zoomLabel = document.getElementById('zoomLabel');
+    const propertiesPane = document.getElementById('propertiesPane');
+    const propertiesContent = document.getElementById('propertiesContent');
+    const propBadge = document.getElementById('propBadge');
+    const propTitle = document.getElementById('propTitle');
+    const leftPane = document.getElementById('leftPane');
+    const resizer = document.getElementById('resizer');
+    const crossingsBadge = document.getElementById('crossingsBadge');
+
+    // =========================================================================
+    // 3. UTILITIES, MODEL HELPERS & VALIDATION
+    // =========================================================================
+    function getBoxX(box) { return box.position && typeof box.position.x === 'number' ? box.position.x : box.x; }
+    function getBoxY(box) { return box.position && typeof box.position.y === 'number' ? box.position.y : box.y; }
+    function getBoxW(box) { return box.size && typeof box.size.w === 'number' ? box.size.w : box.w; }
+    function getBoxH(box) { return box.size && typeof box.size.h === 'number' ? box.size.h : box.h; }
+    function getArrowType(arrow) { return ['->', '<-', '<->'].includes(arrow.arrowType) ? arrow.arrowType : (['->', '<-', '<->'].includes(arrow.type) ? arrow.type : '->'); }
+
+    function setBoxPos(box, x, y) {
+      if (box.position && typeof box.position === 'object') {
+        box.position.x = x;
+        box.position.y = y;
+      } else {
+        box.x = x;
+        box.y = y;
+      }
+    }
+
+    function setBoxSize(box, w, h) {
+      if (w === undefined && h === undefined) {
+        delete box.size;
+        delete box.w;
+        delete box.h;
+        return;
+      }
+      if (box.position || box.size) {
+        if (!box.size) box.size = {};
+        if (w !== undefined) box.size.w = w; else delete box.size.w;
+        if (h !== undefined) box.size.h = h; else delete box.size.h;
+        if (Object.keys(box.size).length === 0) delete box.size;
+      } else {
+        if (w !== undefined) box.w = w; else delete box.w;
+        if (h !== undefined) box.h = h; else delete box.h;
+      }
+    }
+
+    function isValidCSSColor(str) {
+      if (typeof str !== 'string' || !str.trim()) return false;
+      if (typeof CSS !== 'undefined' && CSS.supports) return CSS.supports('color', str.trim());
+      const s = new Option().style;
+      s.color = str.trim();
+      return s.color !== '';
+    }
+
+    function colorToHex(colorStr) {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.fillStyle = '#000000';
+      ctx.fillStyle = colorStr || '#0b4f8a';
+      return ctx.fillStyle.startsWith('#') ? ctx.fillStyle : '#0b4f8a';
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = `toast-anim px-4 py-2 rounded-xl shadow-lg text-xs font-medium ${type === 'error' ? 'bg-red-600 text-white' : 'bg-slate-900 text-white'}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.2s';
+        setTimeout(() => toast.remove(), 220);
+      }, 2400);
+    }
+
+    function detectEntityKind(item) {
+      if (item.entity === 'box' || item.type === 'box') return 'box';
+      if (item.entity === 'arrow' || item.type === 'arrow') return 'arrow';
+      if (item.id !== undefined && item.title !== undefined) return 'box';
+      if (item.source !== undefined && item.target !== undefined) return 'arrow';
+      return null;
+    }
+
+    function indexToLineCol(text, index) {
+      let line = 1, column = 1;
+      const clamped = Math.max(0, Math.min(index, text.length));
+      for (let i = 0; i < clamped; i++) {
+        if (text[i] === '\n') { line++; column = 1; } else { column++; }
+      }
+      return { line, column };
+    }
+
+    function parseJsonSyntaxError(text, err) {
+      const msg = err.message || 'JSON syntax error';
+      const lc = msg.match(/line\s+(\d+)\s+column\s+(\d+)/i);
+      if (lc) return { msg, line: parseInt(lc[1], 10), column: parseInt(lc[2], 10) };
+      const pos = msg.match(/position\s+(\d+)/i);
+      if (pos) {
+        const loc = indexToLineCol(text, parseInt(pos[1], 10));
+        return { msg, line: loc.line, column: loc.column };
+      }
+      const loc = indexToLineCol(text, text.length);
+      return { msg, line: loc.line, column: loc.column };
+    }
+
+    function mapArrayItemLines(text) {
+      const lines = [];
+      let inStr = false, esc = false, depth = 0, curLine = 1, expect = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '\n') curLine++;
+        if (inStr) {
+          if (esc) esc = false;
+          else if (ch === '\\') esc = true;
+          else if (ch === '"') inStr = false;
+          continue;
+        }
+        if (ch === '"') {
+          if (depth === 1 && expect) { lines.push(curLine); expect = false; }
+          inStr = true;
+        } else if (ch === '[' || ch === '{') {
+          if (depth === 0 && ch === '[') { depth = 1; expect = true; }
+          else { if (depth === 1 && expect) { lines.push(curLine); expect = false; } depth++; }
+        } else if (ch === ']' || ch === '}') {
+          depth--;
+        } else if (ch === ',' && depth === 1) {
+          expect = true;
+        } else if (!/\s/.test(ch) && depth === 1 && expect) {
+          lines.push(curLine); expect = false;
+        }
+      }
+      return lines;
+    }
+
+    function validateDiagramData(data, rawText) {
+      const errors = [];
+      if (!Array.isArray(data)) {
+        errors.push({ line: 1, index: null, field: 'root', message: 'The JSON root must be an Array "[ ... ]" of boxes and arrows.' });
+        return { valid: false, errors, boxes: [], arrows: [] };
+      }
+      const itemLines = mapArrayItemLines(rawText);
+      const seenIds = new Set();
+      const boxes = [];
+      const rawArrows = [];
+
+      data.forEach((item, index) => {
+        const line = itemLines[index] || 1;
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+          errors.push({ line, index, field: 'element', message: `Element [${index}] must be a JSON object.` });
+          return;
+        }
+        const kind = detectEntityKind(item);
+        if (!kind) {
+          errors.push({ line, index, field: 'type', message: 'Unrecognized entity type. Use "type": "box" or "type": "arrow".' });
+          return;
+        }
+
+        if (kind === 'box') {
+          let ok = true;
+          if (typeof item.id !== 'string' || !item.id.trim()) {
+            errors.push({ line, index, field: 'id', message: 'Box requires a non-empty string "id".' });
+            ok = false;
+          } else if (seenIds.has(item.id)) {
+            errors.push({ line, index, field: 'id', id: item.id, message: `Duplicate box ID "${item.id}".` });
+            ok = false;
+          } else {
+            seenIds.add(item.id);
+          }
+          if (typeof item.title !== 'string' || !item.title.trim()) {
+            errors.push({ line, index, field: 'title', id: item.id, message: 'Box requires a non-empty "title".' });
+            ok = false;
+          }
+          const bx = getBoxX(item);
+          const by = getBoxY(item);
+          if (typeof bx !== 'number' || !Number.isFinite(bx)) {
+            errors.push({ line, index, field: 'position.x', id: item.id, message: 'Position X must be a valid number.' });
+            ok = false;
+          }
+          if (typeof by !== 'number' || !Number.isFinite(by)) {
+            errors.push({ line, index, field: 'position.y', id: item.id, message: 'Position Y must be a valid number.' });
+            ok = false;
+          }
+          const bw = getBoxW(item);
+          const bh = getBoxH(item);
+          if (bw !== undefined && (typeof bw !== 'number' || !Number.isFinite(bw) || bw <= 0)) {
+            errors.push({ line, index, field: 'size.w', id: item.id, message: 'Width W must be a number > 0.' });
+            ok = false;
+          }
+          if (bh !== undefined && (typeof bh !== 'number' || !Number.isFinite(bh) || bh <= 0)) {
+            errors.push({ line, index, field: 'size.h', id: item.id, message: 'Height H must be a number > 0.' });
+            ok = false;
+          }
+          if (!isValidCSSColor(item.color)) {
+            errors.push({ line, index, field: 'color', id: item.id, message: `Invalid color: "${item.color}".` });
+            ok = false;
+          }
+          if (item.items !== undefined && (!Array.isArray(item.items) || !item.items.every(e => typeof e === 'string'))) {
+            errors.push({ line, index, field: 'items', id: item.id, message: '"items" must be an array of strings.' });
+            ok = false;
+          }
+          if (ok) boxes.push({ item, index });
+        } else {
+          rawArrows.push({ item, index, line });
+        }
+      });
+
+      const arrows = [];
+      rawArrows.forEach(({ item, index, line }) => {
+        let ok = true;
+        if (typeof item.source !== 'string' || !seenIds.has(item.source)) {
+          errors.push({ line, index, field: 'source', message: `Source box "${item.source}" does not exist.` });
+          ok = false;
+        }
+        if (typeof item.target !== 'string' || !seenIds.has(item.target)) {
+          errors.push({ line, index, field: 'target', message: `Target box "${item.target}" does not exist.` });
+          ok = false;
+        }
+        const arrowType = ['->', '<-', '<->'].includes(item.arrowType) ? item.arrowType : item.type;
+        if (!['->', '<-', '<->'].includes(arrowType)) {
+          errors.push({ line, index, field: 'arrowType', message: 'Arrow type must be "->", "<-", or "<->".' });
+          ok = false;
+        }
+        if (!isValidCSSColor(item.color)) {
+          errors.push({ line, index, field: 'color', message: `Invalid arrow color: "${item.color}".` });
+          ok = false;
+        }
+        if (item.items !== undefined && (!Array.isArray(item.items) || !item.items.every(e => typeof e === 'string'))) {
+          errors.push({ line, index, field: 'items', message: '"items" must be an array of strings.' });
+          ok = false;
+        }
+        if (ok) arrows.push({ item, index, arrowType });
+      });
+
+      return { valid: errors.length === 0, errors, boxes, arrows };
+    }
+
+    // =========================================================================
+    // 4. INTERACTIVE SVG RENDERING ENGINE
+    // =========================================================================
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function createSvgEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    }
+
+    function normalizeBase64Image(str) {
+      const t = str.trim();
+      if (t.startsWith('data:image/')) return t;
+      if (t.startsWith('PHN2Zy') || t.startsWith('PD94bW')) return 'data:image/svg+xml;base64,' + t;
+      if (t.startsWith('/9j/')) return 'data:image/jpeg;base64,' + t;
+      return 'data:image/png;base64,' + t;
+    }
+
+    function estimateTextWidth(text, fontSize = 13, isBold = false) {
+      return Math.ceil(text.length * fontSize * (isBold ? 0.62 : 0.56));
+    }
+
+    function computeBoxGeometry(box) {
+      const hasItems = box.items && box.items.length > 0;
+      const hasIcon = Boolean(box.icon && box.icon.trim());
+      let autoW = Math.max(170, estimateTextWidth(box.title, 16, true) + 44);
+      if (hasItems) {
+        box.items.forEach(el => { autoW = Math.max(autoW, estimateTextWidth(el, 13, false) + 56); });
+      }
+      let autoH = 44;
+      if (hasItems) autoH += box.items.length * 28 + (box.items.length - 1) * 7 + 34;
+      if (hasIcon) autoH += 72;
+      autoH = Math.max(80, autoH);
+
+      const x = getBoxX(box);
+      const y = getBoxY(box);
+      const w = getBoxW(box);
+      const h = getBoxH(box);
+
+      return {
+        ...box,
+        x, y,
+        w: w !== undefined ? w : autoW,
+        h: h !== undefined ? h : autoH
+      };
+    }
+
+    // =========================================================================
+    // 4B. ORTHOGONAL ANTI-CROSSING ROUTING ENGINE
+    // =========================================================================
+    const ROUTING_MARGIN = 12;
+    const LANE_GAP = 16;
+
+    function simplifyOrthogonalPath(pts) {
+      if (pts.length <= 2) return pts;
+      const clean = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const prev = clean[clean.length - 1];
+        if (Math.abs(pts[i].x - prev.x) < 0.5 && Math.abs(pts[i].y - prev.y) < 0.5) continue;
+        clean.push({ x: Math.round(pts[i].x * 2) / 2, y: Math.round(pts[i].y * 2) / 2 });
+      }
+      if (clean.length <= 2) return clean;
+      const res = [clean[0]];
+      for (let i = 1; i < clean.length - 1; i++) {
+        const a = res[res.length - 1], b = clean[i], c = clean[i + 1];
+        const sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5;
+        const sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5;
+        if (!sameX && !sameY) res.push(b);
+      }
+      res.push(clean[clean.length - 1]);
+      return res;
+    }
+
+    function pathToSegments(pts) {
+      const segs = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        if (Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5) continue;
+        const isH = Math.abs(a.y - b.y) < 0.5;
+        segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, isH });
+      }
+      return segs;
+    }
+
+    function segmentIntersectsRect(seg, r) {
+      if (seg.isH) {
+        const y = seg.y1;
+        if (y <= r.y || y >= r.y + r.h) return false;
+        const minX = Math.min(seg.x1, seg.x2), maxX = Math.max(seg.x1, seg.x2);
+        return maxX > r.x && minX < r.x + r.w;
+      } else {
+        const x = seg.x1;
+        if (x <= r.x || x >= r.x + r.w) return false;
+        const minY = Math.min(seg.y1, seg.y2), maxY = Math.max(seg.y1, seg.y2);
+        return maxY > r.y && minY < r.y + r.h;
+      }
+    }
+
+    function getPerpIntersection(segA, segB) {
+      if (segA.isH === segB.isH) return null;
+      const hSeg = segA.isH ? segA : segB;
+      const vSeg = segA.isH ? segB : segA;
+      const hx1 = Math.min(hSeg.x1, hSeg.x2), hx2 = Math.max(hSeg.x1, hSeg.x2);
+      const vy1 = Math.min(vSeg.y1, vSeg.y2), vy2 = Math.max(vSeg.y1, vSeg.y2);
+      const eps = 2;
+      if (vSeg.x1 > hx1 + eps && vSeg.x1 < hx2 - eps && hSeg.y1 > vy1 + eps && hSeg.y1 < vy2 - eps) {
+        return { x: vSeg.x1, y: hSeg.y1 };
+      }
+      return null;
+    }
+
+    function segmentsOverlapCollinear(segA, segB) {
+      if (segA.isH !== segB.isH) return false;
+      if (segA.isH) {
+        if (Math.abs(segA.y1 - segB.y1) > 4) return false;
+        const a1 = Math.min(segA.x1, segA.x2), a2 = Math.max(segA.x1, segA.x2);
+        const b1 = Math.min(segB.x1, segB.x2), b2 = Math.max(segB.x1, segB.x2);
+        return Math.min(a2, b2) - Math.max(a1, b1) > 4;
+      } else {
+        if (Math.abs(segA.x1 - segB.x1) > 4) return false;
+        const a1 = Math.min(segA.y1, segA.y2), a2 = Math.max(segA.y1, segA.y2);
+        const b1 = Math.min(segB.y1, segB.y2), b2 = Math.max(segB.y1, segB.y2);
+        return Math.min(a2, b2) - Math.max(a1, b1) > 4;
+      }
+    }
+
+    function chooseFacesForArrow(src, dst) {
+      const overlapYStart = Math.max(src.y, dst.y);
+      const overlapYEnd = Math.min(src.y + src.h, dst.y + dst.h);
+      const overlapY = overlapYEnd - overlapYStart;
+
+      const overlapXStart = Math.max(src.x, dst.x);
+      const overlapXEnd = Math.min(src.x + src.w, dst.x + dst.w);
+      const overlapX = overlapXEnd - overlapXStart;
+
+      if (overlapY >= 24 && (src.x + src.w <= dst.x || dst.x + dst.w <= src.x)) {
+        return src.x + src.w <= dst.x
+          ? { srcSide: 'right', dstSide: 'left', directAxis: 'H' }
+          : { srcSide: 'left', dstSide: 'right', directAxis: 'H' };
+      }
+      if (overlapX >= 24 && (src.y + src.h <= dst.y || dst.y + dst.h <= src.y)) {
+        return src.y + src.h <= dst.y
+          ? { srcSide: 'bottom', dstSide: 'top', directAxis: 'V' }
+          : { srcSide: 'top', dstSide: 'bottom', directAxis: 'V' };
+      }
+
+      const srcCx = src.x + src.w / 2, srcCy = src.y + src.h / 2;
+      const dstCx = dst.x + dst.w / 2, dstCy = dst.y + dst.h / 2;
+      const dx = dstCx - srcCx, dy = dstCy - srcCy;
+
+      // Clean L-shapes for diagonal box arrangements
+      if (src.y >= dst.y + dst.h && srcCx < dstCx) {
+        return { srcSide: 'right', dstSide: 'bottom', directAxis: null };
+      }
+      if (src.y >= dst.y + dst.h && srcCx > dstCx) {
+        return { srcSide: 'top', dstSide: 'right', directAxis: null };
+      }
+      if (dst.y >= src.y + src.h && dstCx < srcCx) {
+        return { srcSide: 'bottom', dstSide: 'right', directAxis: null };
+      }
+      if (dst.y >= src.y + src.h && dstCx > srcCx) {
+        return { srcSide: 'bottom', dstSide: 'left', directAxis: null };
+      }
+
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        return dx >= 0 ? { srcSide: 'right', dstSide: 'left', directAxis: null } : { srcSide: 'left', dstSide: 'right', directAxis: null };
+      } else {
+        return dy >= 0 ? { srcSide: 'bottom', dstSide: 'top', directAxis: null } : { srcSide: 'top', dstSide: 'bottom', directAxis: null };
+      }
+    }
+
+    function evaluateCandidatePath(pts, boxes, srcId, dstId, routedSegments) {
+      const clean = simplifyOrthogonalPath(pts);
+      const segs = pathToSegments(clean);
+      if (segs.length === 0) return { cost: Infinity, points: clean, segs };
+
+      let boxHits = 0;
+      let crossings = 0;
+      let overlaps = 0;
+      let length = 0;
+
+      for (const s of segs) {
+        length += Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+        for (const b of boxes) {
+          const pad = (b.id === srcId || b.id === dstId) ? -2 : ROUTING_MARGIN;
+          const rect = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+          if (segmentIntersectsRect(s, rect)) boxHits++;
+        }
+        for (const rSeg of routedSegments) {
+          if (getPerpIntersection(s, rSeg)) crossings++;
+          if (segmentsOverlapCollinear(s, rSeg)) overlaps++;
+        }
+      }
+
+      const bends = Math.max(0, segs.length - 1);
+      const cost = boxHits * 100000 + crossings * 15000 + overlaps * 8000 + bends * 80 + length * 0.2;
+      return { cost, boxHits, crossings, overlaps, points: clean, segs };
+    }
+
+    function runHananAStar(pStart, pEnd, boxes, srcId, dstId, routedSegments) {
+      const xsSet = new Set([pStart.x, pEnd.x]);
+      const ysSet = new Set([pStart.y, pEnd.y]);
+
+      boxes.forEach(b => {
+        xsSet.add(b.x - ROUTING_MARGIN - 8);
+        xsSet.add(b.x + b.w + ROUTING_MARGIN + 8);
+        ysSet.add(b.y - ROUTING_MARGIN - 8);
+        ysSet.add(b.y + b.h + ROUTING_MARGIN + 8);
+      });
+
+      const xs = Array.from(xsSet).sort((a, b) => a - b);
+      const ys = Array.from(ysSet).sort((a, b) => a - b);
+
+      // Add midpoints for wide corridors
+      const midXs = [...xs], midYs = [...ys];
+      for (let i = 0; i < xs.length - 1; i++) if (xs[i + 1] - xs[i] > 36) midXs.push(Math.round((xs[i] + xs[i + 1]) / 2));
+      for (let i = 0; i < ys.length - 1; i++) if (ys[i + 1] - ys[i] > 36) midYs.push(Math.round((ys[i] + ys[i + 1]) / 2));
+
+      const gridX = Array.from(new Set(midXs)).sort((a, b) => a - b);
+      const gridY = Array.from(new Set(midYs)).sort((a, b) => a - b);
+
+      const startIx = gridX.indexOf(pStart.x), startIy = gridY.indexOf(pStart.y);
+      const endIx = gridX.indexOf(pEnd.x), endIy = gridY.indexOf(pEnd.y);
+      if (startIx < 0 || startIy < 0 || endIx < 0 || endIy < 0) return null;
+
+      const expandedRects = boxes
+        .filter(b => b.id !== srcId && b.id !== dstId)
+        .map(b => ({ x: b.x - ROUTING_MARGIN, y: b.y - ROUTING_MARGIN, w: b.w + ROUTING_MARGIN * 2, h: b.h + ROUTING_MARGIN * 2 }));
+
+      // State: ix, iy, dir (0: none, 1: H, 2: V)
+      const keyOf = (ix, iy, dir) => `${ix},${iy},${dir}`;
+      const gScore = new Map();
+      const parent = new Map();
+      const open = [{ ix: startIx, iy: startIy, dir: 0, f: Math.abs(pEnd.x - pStart.x) + Math.abs(pEnd.y - pStart.y) }];
+      gScore.set(keyOf(startIx, startIy, 0), 0);
+
+      const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 2], [0, -1, 2]];
+      let iterations = 0;
+
+      while (open.length > 0 && iterations < 1200) {
+        iterations++;
+        let bestI = 0;
+        for (let i = 1; i < open.length; i++) if (open[i].f < open[bestI].f) bestI = i;
+        const cur = open.splice(bestI, 1)[0];
+
+        if (cur.ix === endIx && cur.iy === endIy) {
+          const path = [];
+          let k = keyOf(cur.ix, cur.iy, cur.dir);
+          let node = cur;
+          while (node) {
+            path.push({ x: gridX[node.ix], y: gridY[node.iy] });
+            const p = parent.get(k);
+            if (!p) break;
+            node = p;
+            k = keyOf(node.ix, node.iy, node.dir);
+          }
+          return path.reverse();
+        }
+
+        const curG = gScore.get(keyOf(cur.ix, cur.iy, cur.dir));
+        const x1 = gridX[cur.ix], y1 = gridY[cur.iy];
+
+        for (const [dx, dy, ndir] of dirs) {
+          const nix = cur.ix + dx, niy = cur.iy + dy;
+          if (nix < 0 || nix >= gridX.length || niy < 0 || niy >= gridY.length) continue;
+          const x2 = gridX[nix], y2 = gridY[niy];
+          const seg = { x1, y1, x2, y2, isH: ndir === 1 };
+
+          let stepCost = (Math.abs(x2 - x1) + Math.abs(y2 - y1)) * 0.2;
+          if (cur.dir !== 0 && cur.dir !== ndir) stepCost += 80;
+
+          let blocked = false;
+          for (const r of expandedRects) {
+            if (segmentIntersectsRect(seg, r)) { blocked = true; break; }
+          }
+          if (blocked) continue;
+
+          for (const rSeg of routedSegments) {
+            if (getPerpIntersection(seg, rSeg)) stepCost += 15000;
+            if (segmentsOverlapCollinear(seg, rSeg)) stepCost += 8000;
+          }
+
+          const nk = keyOf(nix, niy, ndir);
+          const tentativeG = curG + stepCost;
+          if (!gScore.has(nk) || tentativeG < gScore.get(nk)) {
+            gScore.set(nk, tentativeG);
+            parent.set(nk, cur);
+            const h = (Math.abs(gridX[endIx] - x2) + Math.abs(gridY[endIy] - y2)) * 0.2;
+            open.push({ ix: nix, iy: niy, dir: ndir, f: tentativeG + h });
+          }
+        }
+      }
+      return null;
+    }
+
+    function routeAllArrows(arrowEntries, boxes, boxesMap) {
+      const padEdge = 4;
+      const stubLen = 20;
+
+      // 1. Determine faces and collect ports per face of each box
+      const arrowMeta = arrowEntries.map((entry) => {
+        const src = boxesMap.get(entry.item.source);
+        const dst = boxesMap.get(entry.item.target);
+        if (!src || !dst) return null;
+        const faces = chooseFacesForArrow(src, dst);
+        const dist = Math.hypot((src.x + src.w / 2) - (dst.x + dst.w / 2), (src.y + src.h / 2) - (dst.y + dst.h / 2));
+        return {
+          entry, src, dst,
+          srcSide: faces.srcSide,
+          dstSide: faces.dstSide,
+          directAxis: faces.directAxis,
+          dist,
+          pStart: null, pEnd: null
+        };
+      }).filter(Boolean);
+
+      // 2. Strict port ordering along each box edge to avoid scissor crossings
+      const sidePorts = new Map();
+      function regPort(boxId, side, meta, isSrc, otherBox) {
+        const key = `${boxId}:${side}`;
+        if (!sidePorts.has(key)) sidePorts.set(key, []);
+        const sortKey = (side === 'left' || side === 'right')
+          ? (otherBox.y + otherBox.h / 2)
+          : (otherBox.x + otherBox.w / 2);
+        sidePorts.get(key).push({ meta, isSrc, sortKey, otherId: otherBox.id });
+      }
+
+      arrowMeta.forEach(m => {
+        regPort(m.src.id, m.srcSide, m, true, m.dst);
+        regPort(m.dst.id, m.dstSide, m, false, m.src);
+      });
+
+      sidePorts.forEach((ports, key) => {
+        const [boxId, side] = key.split(':');
+        const box = boxesMap.get(boxId);
+        ports.sort((a, b) => (a.sortKey - b.sortKey) || (a.meta.entry.index - b.meta.entry.index));
+
+        const count = ports.length;
+        ports.forEach((p, idx) => {
+          const frac = (idx + 1) / (count + 1);
+          let pt;
+          if (side === 'right') pt = { x: box.x + box.w + padEdge, y: box.y + box.h * frac };
+          else if (side === 'left') pt = { x: box.x - padEdge, y: box.y + box.h * frac };
+          else if (side === 'bottom') pt = { x: box.x + box.w * frac, y: box.y + box.h + padEdge };
+          else pt = { x: box.x + box.w * frac, y: box.y - padEdge };
+
+          if (p.isSrc) p.meta.pStart = pt; else p.meta.pEnd = pt;
+        });
+      });
+
+      // Align direct H/V arrows between overlapping box pairs into parallel lanes
+      const pairGroups = new Map();
+      arrowMeta.forEach(m => {
+        if (!m.directAxis) return;
+        const pk = [m.src.id, m.dst.id].sort().join('||');
+        if (!pairGroups.has(pk)) pairGroups.set(pk, []);
+        pairGroups.get(pk).push(m);
+      });
+      pairGroups.forEach(group => {
+        const ref = group[0];
+        const count = group.length;
+        if (ref.directAxis === 'H') {
+          const oy1 = Math.max(ref.src.y, ref.dst.y), oy2 = Math.min(ref.src.y + ref.src.h, ref.dst.y + ref.dst.h);
+          const oy = oy2 - oy1;
+          group.forEach((m, idx) => {
+            let yPos;
+            if (count === 1) yPos = oy1 + oy / 2;
+            else {
+              const usableH = Math.min(oy - 24, Math.max(46, count * 65));
+              const baseStart = oy > 250 ? oy1 + 100 : oy1 + (oy - usableH) / 2;
+              yPos = baseStart + idx * (usableH / (count - 1));
+            }
+            m.pStart.y = yPos;
+            m.pEnd.y = yPos;
+          });
+        } else if (ref.directAxis === 'V') {
+          const ox1 = Math.max(ref.src.x, ref.dst.x), ox2 = Math.min(ref.src.x + ref.src.w, ref.dst.x + ref.dst.w);
+          const ox = ox2 - ox1;
+          group.forEach((m, idx) => {
+            let xPos;
+            if (count === 1) xPos = ox1 + ox / 2;
+            else {
+              const usableW = Math.min(ox - 36, count * 75);
+              const startX = ox1 + (ox - usableW) / 2;
+              xPos = startX + idx * (usableW / (count - 1));
+            }
+            m.pStart.x = xPos;
+            m.pEnd.x = xPos;
+          });
+        }
+      });
+
+      // 3. Route shorter arrows first, longer arrows afterward
+      const sortedMeta = [...arrowMeta].sort((a, b) => (a.dist - b.dist) || (a.entry.index - b.entry.index));
+
+      const routedSegments = [];
+      const resultsMap = new Map();
+
+      function outStub(pt, side) {
+        if (side === 'right') return { x: pt.x + stubLen, y: pt.y };
+        if (side === 'left') return { x: pt.x - stubLen, y: pt.y };
+        if (side === 'bottom') return { x: pt.x, y: pt.y + stubLen };
+        return { x: pt.x, y: pt.y - stubLen };
+      }
+
+      sortedMeta.forEach(m => {
+        const s = m.pStart, e = m.pEnd;
+        const sOut = outStub(s, m.srcSide), eOut = outStub(e, m.dstSide);
+        const candidates = [];
+
+        // Candidate 1: Straight line
+        if (Math.abs(s.y - e.y) < 1 || Math.abs(s.x - e.x) < 1) {
+          candidates.push([s, e]);
+        }
+
+        // Candidates 2 & 3: L-shaped paths
+        candidates.push([s, { x: e.x, y: s.y }, e]);
+        candidates.push([s, { x: s.x, y: e.y }, e]);
+
+        // Candidates Z / S with shifted lanes
+        const midX = Math.round((sOut.x + eOut.x) / 2);
+        const midY = Math.round((sOut.y + eOut.y) / 2);
+        [0, LANE_GAP, -LANE_GAP, LANE_GAP * 2, -LANE_GAP * 2].forEach(off => {
+          candidates.push([s, sOut, { x: midX + off, y: sOut.y }, { x: midX + off, y: eOut.y }, eOut, e]);
+          candidates.push([s, sOut, { x: sOut.x, y: midY + off }, { x: eOut.x, y: midY + off }, eOut, e]);
+        });
+
+        let best = null;
+        for (const cand of candidates) {
+          const ev = evaluateCandidatePath(cand, boxes, m.src.id, m.dst.id, routedSegments);
+          if (!best || ev.cost < best.cost) best = ev;
+        }
+
+        // Fall back to Hanan grid A* when candidate hits boxes or crosses arrows
+        if (best.boxHits > 0 || best.crossings > 0 || best.overlaps > 0) {
+          const astarPts = runHananAStar(sOut, eOut, boxes, m.src.id, m.dst.id, routedSegments);
+          if (astarPts && astarPts.length >= 2) {
+            const fullAstar = [s, ...astarPts, e];
+            const evA = evaluateCandidatePath(fullAstar, boxes, m.src.id, m.dst.id, routedSegments);
+            if (evA.cost < best.cost) best = evA;
+          }
+        }
+
+        best.segs.forEach(seg => routedSegments.push(seg));
+        resultsMap.set(m.entry.index, { points: best.points, segs: best.segs, meta: m });
+      });
+
+      // 4. Detect unavoidable perpendicular crossings for bridge hops and total count
+      let totalCrossings = 0;
+      const allRoutes = arrowEntries.map(e => resultsMap.get(e.index)).filter(Boolean);
+      const bridgesByRoute = new Map();
+
+      for (let i = 0; i < allRoutes.length; i++) {
+        for (let j = i + 1; j < allRoutes.length; j++) {
+          const rA = allRoutes[i], rB = allRoutes[j];
+          rA.segs.forEach((sA, siA) => {
+            rB.segs.forEach((sB, siB) => {
+              const inter = getPerpIntersection(sA, sB);
+              if (inter) {
+                totalCrossings++;
+                if (sA.isH) {
+                  if (!bridgesByRoute.has(rA.meta.entry.index)) bridgesByRoute.set(rA.meta.entry.index, []);
+                  bridgesByRoute.get(rA.meta.entry.index).push({ segIdx: siA, x: inter.x, y: inter.y });
+                } else {
+                  if (!bridgesByRoute.has(rB.meta.entry.index)) bridgesByRoute.set(rB.meta.entry.index, []);
+                  bridgesByRoute.get(rB.meta.entry.index).push({ segIdx: siB, x: inter.x, y: inter.y });
+                }
+              }
+            });
+          });
+        }
+      }
+
+      return { resultsMap, bridgesByRoute, totalCrossings };
+    }
+
+    function buildSvgPathWithBridges(segs, bridges) {
+      if (segs.length === 0) return '';
+      const r = 7;
+      let d = `M ${segs[0].x1} ${segs[0].y1}`;
+      segs.forEach((seg, idx) => {
+        const segBridges = (bridges || []).filter(b => b.segIdx === idx);
+        if (seg.isH && segBridges.length > 0) {
+          const goingRight = seg.x2 > seg.x1;
+          segBridges.sort((a, b) => goingRight ? (a.x - b.x) : (b.x - a.x));
+          segBridges.forEach(b => {
+            const xBefore = goingRight ? b.x - r : b.x + r;
+            const xAfter = goingRight ? b.x + r : b.x - r;
+            const sweep = goingRight ? 1 : 0;
+            d += ` L ${xBefore} ${seg.y1} A ${r} ${r} 0 0 ${sweep} ${xAfter} ${seg.y1}`;
+          });
+          d += ` L ${seg.x2} ${seg.y2}`;
+        } else {
+          d += ` L ${seg.x2} ${seg.y2}`;
+        }
+      });
+      return d;
+    }
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function placeArrowLabelSmart(segs, totalW, totalH, boxes, placedLabels) {
+      let bestSeg = segs[0], maxLen = 0;
+      segs.forEach(s => {
+        const len = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+        if (len > maxLen) { maxLen = len; bestSeg = s; }
+      });
+
+      const mx = (bestSeg.x1 + bestSeg.x2) / 2;
+      const my = (bestSeg.y1 + bestSeg.y2) / 2;
+
+      const candidates = bestSeg.isH
+        ? [
+            { x: mx - totalW / 2, y: bestSeg.y1 - totalH - 10 },
+            { x: mx - totalW / 2, y: bestSeg.y1 + 10 },
+            { x: mx - totalW / 2 - 40, y: bestSeg.y1 - totalH - 10 },
+            { x: mx - totalW / 2 + 40, y: bestSeg.y1 - totalH - 10 }
+          ]
+        : [
+            { x: bestSeg.x1 + 12, y: my - totalH / 2 },
+            { x: bestSeg.x1 - totalW - 12, y: my - totalH / 2 },
+            { x: bestSeg.x1 + 12, y: my - totalH / 2 - 30 },
+            { x: bestSeg.x1 + 12, y: my - totalH / 2 + 30 }
+          ];
+
+      let chosen = candidates[0];
+      let minPenalty = Infinity;
+
+      for (const c of candidates) {
+        const rect = { x: c.x, y: c.y, w: totalW, h: totalH };
+        let pen = 0;
+        for (const b of boxes) if (rectsOverlap(rect, b)) pen += 100;
+        for (const pl of placedLabels) if (rectsOverlap(rect, pl)) pen += 50;
+        if (pen < minPenalty) {
+          minPenalty = pen;
+          chosen = c;
+          if (pen === 0) break;
+        }
+      }
+
+      placedLabels.push({ x: chosen.x, y: chosen.y, w: totalW, h: totalH });
+      return chosen;
+    }
+
+    /**
+     * Builds the diagram SVG. When `forExport` is true, selection frames and resize handles are omitted.
+     */
+    function buildDiagramSVG(boxEntries, arrowEntries, forExport = false) {
+      const boxesMap = new Map();
+      const boxes = boxEntries.map(({ item, index }) => {
+        const geo = computeBoxGeometry(item);
+        geo._index = index;
+        boxesMap.set(geo.id, geo);
+        return geo;
+      });
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      function expandBounds(x, y, w = 0, h = 0) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + w);
+        maxY = Math.max(maxY, y + h);
+      }
+
+      boxes.forEach(b => expandBounds(b.x - 10, b.y - 10, b.w + 20, b.h + 20));
+
+      const svg = createSvgEl('svg', {
+        xmlns: SVG_NS,
+        'xmlns:xlink': 'http://www.w3.org/1999/xlink',
+        style: 'background-color: #FFFFFF; font-family: "Inter", "Segoe UI", system-ui, sans-serif; display: block;'
+      });
+
+      const defs = createSvgEl('defs');
+      svg.appendChild(defs);
+
+      const colorMarkerMap = new Map();
+      function getMarkerId(color, isStart = false) {
+        const key = `${color}_${isStart ? 'start' : 'end'}`;
+        if (!colorMarkerMap.has(key)) {
+          const safeId = 'arrow_' + colorMarkerMap.size;
+          colorMarkerMap.set(key, safeId);
+          const marker = createSvgEl('marker', {
+            id: safeId, viewBox: '0 0 12 12', refX: isStart ? '2' : '10', refY: '6',
+            markerWidth: '6.5', markerHeight: '6.5', orient: 'auto'
+          });
+          marker.appendChild(createSvgEl('path', {
+            d: isStart ? 'M 11 1 L 1 6 L 11 11 z' : 'M 1 1 L 11 6 L 1 11 z',
+            fill: color
+          }));
+          defs.appendChild(marker);
+        }
+        return colorMarkerMap.get(key);
+      }
+
+      const layerBoxes = createSvgEl('g', { id: 'layer-boxes' });
+      const layerArrows = createSvgEl('g', { id: 'layer-arrows' });
+      const layerLabels = createSvgEl('g', { id: 'layer-labels' });
+      const layerSelection = createSvgEl('g', { id: 'layer-selection' });
+
+      // --- A. RENDER BOXES ---
+      boxes.forEach(b => {
+        const g = createSvgEl('g', { class: 'box-group', 'data-index': b._index, 'data-kind': 'box' });
+
+        g.appendChild(createSvgEl('rect', {
+          x: b.x, y: b.y, width: b.w, height: b.h,
+          fill: '#FFFFFF', stroke: b.color, 'stroke-width': '4', rx: '2'
+        }));
+
+        const titleEl = createSvgEl('text', {
+          x: b.x + b.w / 2, y: b.y + 28, 'text-anchor': 'middle',
+          fill: '#0F172A', 'font-size': '16', 'font-weight': '700'
+        });
+        titleEl.textContent = b.title;
+        g.appendChild(titleEl);
+
+        let contentBottomY = b.y + 42;
+        if (b.items && b.items.length > 0) {
+          const padX = 12, innerPad = 8, itemH = 26, itemGap = 6;
+          const containerW = Math.max(40, b.w - padX * 2);
+          const containerH = b.items.length * itemH + (b.items.length - 1) * itemGap + innerPad * 2;
+          const containerX = b.x + padX, containerY = b.y + 42;
+
+          g.appendChild(createSvgEl('rect', {
+            x: containerX, y: containerY, width: containerW, height: containerH,
+            fill: '#dce7f7', stroke: '#8eb4e3', 'stroke-width': '1.5', rx: '1'
+          }));
+
+          b.items.forEach((itemText, idx) => {
+            const iy = containerY + innerPad + idx * (itemH + itemGap);
+            const ix = containerX + innerPad;
+            const iw = Math.max(20, containerW - innerPad * 2);
+            g.appendChild(createSvgEl('rect', { x: ix, y: iy, width: iw, height: itemH, fill: '#FFFFFF', rx: '1' }));
+            const t = createSvgEl('text', {
+              x: ix + iw / 2, y: iy + itemH / 2 + 4.5, 'text-anchor': 'middle',
+              fill: '#1E293B', 'font-size': '12.5', 'font-weight': '500'
+            });
+            t.textContent = itemText;
+            g.appendChild(t);
+          });
+          contentBottomY = containerY + containerH;
+        }
+
+        if (b.icon && b.icon.trim()) {
+          const availH = Math.max(32, (b.y + b.h - 12) - (contentBottomY + 10));
+          const iconH = Math.min(62, availH);
+          const iconW = Math.min(Math.max(32, b.w - 32), 140);
+          const iconX = b.x + (b.w - iconW) / 2;
+          const iconY = contentBottomY + ((b.y + b.h - 10) - contentBottomY - iconH) / 2;
+          g.appendChild(createSvgEl('image', {
+            x: iconX, y: Math.max(contentBottomY + 6, iconY), width: iconW, height: iconH,
+            href: normalizeBase64Image(b.icon), preserveAspectRatio: 'xMidYMid meet'
+          }));
+        }
+
+        layerBoxes.appendChild(g);
+
+        // Draw dashed blue selection outline and 8 resize handles when selected
+        if (!forExport && selectedItem && selectedItem.kind === 'box' && selectedItem.index === b._index) {
+          const selPad = 4;
+          layerSelection.appendChild(createSvgEl('rect', {
+            x: b.x - selPad, y: b.y - selPad, width: b.w + selPad * 2, height: b.h + selPad * 2,
+            fill: 'none', stroke: '#2563eb', 'stroke-width': '2', 'stroke-dasharray': '6 4', rx: '3',
+            'pointer-events': 'none'
+          }));
+
+          const handles = [
+            { dir: 'nw', x: b.x - selPad, y: b.y - selPad, cursor: 'nwse-resize' },
+            { dir: 'n',  x: b.x + b.w / 2, y: b.y - selPad, cursor: 'ns-resize' },
+            { dir: 'ne', x: b.x + b.w + selPad, y: b.y - selPad, cursor: 'nesw-resize' },
+            { dir: 'e',  x: b.x + b.w + selPad, y: b.y + b.h / 2, cursor: 'ew-resize' },
+            { dir: 'se', x: b.x + b.w + selPad, y: b.y + b.h + selPad, cursor: 'nwse-resize' },
+            { dir: 's',  x: b.x + b.w / 2, y: b.y + b.h + selPad, cursor: 'ns-resize' },
+            { dir: 'sw', x: b.x - selPad, y: b.y + b.h + selPad, cursor: 'nesw-resize' },
+            { dir: 'w',  x: b.x - selPad, y: b.y + b.h / 2, cursor: 'ew-resize' }
+          ];
+          handles.forEach(h => {
+            layerSelection.appendChild(createSvgEl('rect', {
+              x: h.x - 5, y: h.y - 5, width: 10, height: 10,
+              fill: '#FFFFFF', stroke: '#2563eb', 'stroke-width': '2', rx: '2',
+              class: 'resize-handle', 'data-dir': h.dir, 'data-index': b._index,
+              style: `cursor: ${h.cursor};`
+            }));
+          });
+        }
+      });
+
+      // --- B. ORTHOGONAL ANTI-CROSSING ROUTING ---
+      const { resultsMap, bridgesByRoute, totalCrossings } = routeAllArrows(arrowEntries, boxes, boxesMap);
+
+      if (!forExport && crossingsBadge) {
+        crossingsBadge.textContent = `${totalCrossings} ${totalCrossings === 1 ? 'crossing' : 'crossings'}`;
+        crossingsBadge.className = totalCrossings === 0
+          ? 'px-2 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200'
+          : 'px-2 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 text-amber-700 border border-amber-300';
+      }
+
+      // --- C. RENDER ARROWS & LABELS ---
+      const placedLabels = [];
+      arrowEntries.forEach((entry) => {
+        const a = entry.item;
+        const arrowType = entry.arrowType;
+        const routed = resultsMap.get(entry.index);
+        if (!routed || routed.segs.length === 0) return;
+
+        routed.points.forEach(p => expandBounds(p.x - 10, p.y - 10, 20, 20));
+        const dAttr = buildSvgPathWithBridges(routed.segs, bridgesByRoute.get(entry.index));
+        const isSelected = !forExport && selectedItem && selectedItem.kind === 'arrow' && selectedItem.index === entry.index;
+
+        // Selection glow if arrow is active
+        if (isSelected) {
+          layerArrows.appendChild(createSvgEl('path', {
+            d: dAttr, fill: 'none', stroke: '#3b82f6', 'stroke-width': '11',
+            'stroke-opacity': '0.3', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+          }));
+        }
+
+        // Visible arrow path
+        const pathAttrs = { d: dAttr, fill: 'none', stroke: a.color, 'stroke-width': '4', 'stroke-linejoin': 'miter' };
+        if (arrowType === '->' || arrowType === '<->') pathAttrs['marker-end'] = `url(#${getMarkerId(a.color, false)})`;
+        if (arrowType === '<-' || arrowType === '<->') pathAttrs['marker-start'] = `url(#${getMarkerId(a.color, true)})`;
+        layerArrows.appendChild(createSvgEl('path', pathAttrs));
+
+        // Wide invisible click target (excluded from exports)
+        if (!forExport) {
+          layerArrows.appendChild(createSvgEl('path', {
+            d: dAttr, fill: 'none', stroke: 'transparent', 'stroke-width': '18',
+            class: 'arrow-hit', 'data-index': entry.index, 'data-kind': 'arrow'
+          }));
+        }
+
+        // Arrow item list (1 column, or 2 columns when > 5 items)
+        if (a.items && a.items.length > 0) {
+          const items = a.items;
+          const useTwoCols = items.length > 5;
+          const col1 = useTwoCols ? items.slice(0, Math.ceil(items.length / 2)) : items;
+          const col2 = useTwoCols ? items.slice(Math.ceil(items.length / 2)) : [];
+          const fontSize = 12, lineH = 16, colGap = 16, padBox = 6;
+          const col1W = Math.max(...col1.map(t => estimateTextWidth('• ' + t, fontSize)));
+          const col2W = col2.length > 0 ? Math.max(...col2.map(t => estimateTextWidth('• ' + t, fontSize))) : 0;
+          const totalW = col1W + (useTwoCols ? colGap + col2W : 0) + padBox * 2;
+          const totalH = Math.max(col1.length, col2.length) * lineH + padBox * 2;
+
+          const pos = placeArrowLabelSmart(routed.segs, totalW, totalH, boxes, placedLabels);
+          const boxX = pos.x, boxY = pos.y;
+          expandBounds(boxX, boxY, totalW, totalH);
+
+          const labelG = createSvgEl('g', forExport ? {} : { class: 'arrow-hit', 'data-index': entry.index, 'data-kind': 'arrow' });
+          labelG.appendChild(createSvgEl('rect', {
+            x: boxX, y: boxY, width: totalW, height: totalH,
+            fill: 'rgba(255, 255, 255, 0.92)',
+            stroke: isSelected ? '#3b82f6' : 'none',
+            'stroke-width': isSelected ? '1.5' : '0',
+            'stroke-dasharray': isSelected ? '4 2' : 'none',
+            rx: '4'
+          }));
+
+          col1.forEach((txt, rIdx) => {
+            const tEl = createSvgEl('text', { x: boxX + padBox, y: boxY + padBox + (rIdx + 1) * lineH - 3, fill: '#0F172A', 'font-size': fontSize, 'font-weight': '500' });
+            tEl.textContent = '• ' + txt;
+            labelG.appendChild(tEl);
+          });
+          if (useTwoCols) {
+            col2.forEach((txt, rIdx) => {
+              const tEl = createSvgEl('text', { x: boxX + padBox + col1W + colGap, y: boxY + padBox + (rIdx + 1) * lineH - 3, fill: '#0F172A', 'font-size': fontSize, 'font-weight': '500' });
+              tEl.textContent = '• ' + txt;
+              labelG.appendChild(tEl);
+            });
+          }
+          layerLabels.appendChild(labelG);
+        }
+      });
+
+      svg.appendChild(layerBoxes);
+      svg.appendChild(layerArrows);
+      svg.appendChild(layerLabels);
+      if (!forExport) svg.appendChild(layerSelection);
+
+      if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 800; maxY = 500; }
+      const pad = 40;
+      const vbX = Math.floor(minX - pad), vbY = Math.floor(minY - pad);
+      const vbW = Math.ceil((maxX - minX) + pad * 2), vbH = Math.ceil((maxY - minY) + pad * 2);
+
+      svg.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
+      svg.setAttribute('width', vbW);
+      svg.setAttribute('height', vbH);
+
+      svg.insertBefore(createSvgEl('rect', { x: vbX, y: vbY, width: vbW, height: vbH, fill: '#FFFFFF' }), svg.firstChild);
+
+      if (!forExport) currentSvgViewBox = { x: vbX, y: vbY, w: vbW, h: vbH };
+      return svg;
+    }
+
+    // =========================================================================
+    // 5. BIDIRECTIONAL SYNC (CODE <-> CANVAS <-> PROPERTIES)
+    // =========================================================================
+    function updateLineNumbers() {
+      const count = jsonEditor.value.split('\n').length;
+      let html = '';
+      for (let i = 1; i <= count; i++) {
+        html += `<div class="line-num-item ${highlightedErrorLine === i ? 'line-num-error' : ''}">${i}</div>`;
+      }
+      lineNumbers.innerHTML = html;
+      if (highlightedErrorLine !== null && highlightedErrorLine <= count) {
+        errorHighlightBar.style.display = 'block';
+        errorHighlightBar.style.top = `${14 + (highlightedErrorLine - 1) * 20 - jsonEditor.scrollTop}px`;
+      } else {
+        errorHighlightBar.style.display = 'none';
+      }
+    }
+
+    /**
+     * Commits changes made on the canvas or properties sheet back to the JSON editor and re-renders.
+     */
+    function commitVisualChange(refreshProps = true) {
+      isSyncingFromVisual = true;
+      const scrollTop = jsonEditor.scrollTop;
+      jsonEditor.value = JSON.stringify(diagramItems, null, 2);
+      jsonEditor.scrollTop = scrollTop;
+      updateLineNumbers();
+      isSyncingFromVisual = false;
+
+      renderFromCurrentItems();
+      if (refreshProps) renderPropertiesPanel();
+    }
+
+    function renderFromCurrentItems() {
+      const validation = validateDiagramData(diagramItems, jsonEditor.value);
+      if (!validation.valid) {
+        showValidationErrorsInViewer(validation.errors);
+        return;
+      }
+      highlightedErrorLine = null;
+      updateLineNumbers();
+      statusBadge.textContent = 'Valid';
+      statusBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      entityStats.textContent = `${validation.boxes.length} ${validation.boxes.length === 1 ? 'box' : 'boxes'} · ${validation.arrows.length} ${validation.arrows.length === 1 ? 'arrow' : 'arrows'}`;
+      errorPanel.classList.add('hidden');
+
+      currentSvgElement = buildDiagramSVG(validation.boxes, validation.arrows, false);
+      svgStage.innerHTML = '';
+      svgStage.appendChild(currentSvgElement);
+    }
+
+    function parseEditorAndRender(shouldAutoFit = false) {
+      if (isSyncingFromVisual) return;
+      const raw = jsonEditor.value;
+      if (!raw.trim()) {
+        showSyntaxErrorInViewer({ msg: 'The editor is empty. Enter a JSON array.', line: 1, column: 1 });
+        return;
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        showSyntaxErrorInViewer(parseJsonSyntaxError(raw, err));
+        return;
+      }
+      const validation = validateDiagramData(parsed, raw);
+      if (!validation.valid) {
+        showValidationErrorsInViewer(validation.errors);
+        return;
+      }
+      diagramItems = parsed;
+
+      // Ensure the selected element still exists
+      if (selectedItem) {
+        const it = diagramItems[selectedItem.index];
+        if (!it || detectEntityKind(it) !== selectedItem.kind) {
+          selectedItem = null;
+        }
+      }
+
+      renderFromCurrentItems();
+      renderPropertiesPanel();
+      if (shouldAutoFit) fitDiagramToViewport();
+    }
+
+    function showSyntaxErrorInViewer(errInfo) {
+      highlightedErrorLine = errInfo.line;
+      updateLineNumbers();
+      statusBadge.textContent = `Error (L${errInfo.line})`;
+      statusBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-500/20 text-red-300 border border-red-500/30';
+      currentSvgElement = null;
+      svgStage.innerHTML = '';
+      errorPanel.classList.remove('hidden');
+      errorPanelTitle.textContent = 'JSON Syntax Error';
+      errorPanelSubtitle.textContent = `Issue detected at line ${errInfo.line}, column ${errInfo.column}.`;
+      errorList.innerHTML = `<div class="p-4 rounded-xl bg-red-50 border border-red-200 text-xs"><div class="font-bold text-red-700 mb-1">Line ${errInfo.line}, Column ${errInfo.column}</div><div class="font-mono-code text-red-900">${escapeHtml(errInfo.msg)}</div></div>`;
+    }
+
+    function showValidationErrorsInViewer(errors) {
+      highlightedErrorLine = errors[0]?.line || null;
+      updateLineNumbers();
+      statusBadge.textContent = `${errors.length} err.`;
+      statusBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30';
+      currentSvgElement = null;
+      svgStage.innerHTML = '';
+      errorPanel.classList.remove('hidden');
+      errorPanelTitle.textContent = `${errors.length} Validation ${errors.length === 1 ? 'Error' : 'Errors'}`;
+      errorPanelSubtitle.textContent = 'Check the highlighted fields in your JSON.';
+      errorList.innerHTML = errors.map(e => `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <div class="flex flex-wrap gap-1.5 mb-1">
+            <span class="px-1.5 py-0.5 bg-slate-800 text-white font-semibold rounded">Line ~${e.line}</span>
+            ${e.index !== null && e.index !== undefined ? `<span class="px-1.5 py-0.5 bg-blue-100 text-blue-800 font-semibold rounded">Item [${e.index}]</span>` : ''}
+            ${e.id ? `<span class="px-1.5 py-0.5 bg-indigo-100 text-indigo-800 font-semibold rounded">ID: ${escapeHtml(e.id)}</span>` : ''}
+            <span class="px-1.5 py-0.5 bg-red-100 text-red-700 font-mono-code font-semibold rounded">${escapeHtml(e.field)}</span>
+          </div>
+          <p class="text-slate-700">${escapeHtml(e.message)}</p>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 6. CANVAS INTERACTIVITY (SELECT, MOVE, RESIZE, PAN/ZOOM)
+    // =========================================================================
+    function selectElement(kind, index) {
+      selectedItem = { kind, index };
+      renderFromCurrentItems();
+      renderPropertiesPanel();
+    }
+
+    function clearSelection() {
+      if (!selectedItem) return;
+      selectedItem = null;
+      renderFromCurrentItems();
+      renderPropertiesPanel();
+    }
+
+    function applyTransform() {
+      svgStage.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+      zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function fitDiagramToViewport() {
+      if (!currentSvgElement) return;
+      const rect = viewport.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const pad = 40;
+      scale = Math.max(0.15, Math.min(1.5, Math.min((rect.width - pad) / currentSvgViewBox.w, (rect.height - pad) / currentSvgViewBox.h)));
+      panX = 0; panY = 0;
+      applyTransform();
+    }
+
+    viewport.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || !currentSvgElement) return;
+      didDrag = false;
+
+      // 1. Clicked on a resize handle?
+      const handleEl = e.target.closest('.resize-handle');
+      if (handleEl) {
+        e.stopPropagation();
+        const idx = parseInt(handleEl.getAttribute('data-index'), 10);
+        const dir = handleEl.getAttribute('data-dir');
+        const box = diagramItems[idx];
+        const geo = computeBoxGeometry(box);
+        interaction = {
+          mode: 'resize', index: idx, dir,
+          startMouseX: e.clientX, startMouseY: e.clientY,
+          origX: geo.x, origY: geo.y, origW: geo.w, origH: geo.h
+        };
+        return;
+      }
+
+      // 2. Clicked on a box?
+      const boxEl = e.target.closest('.box-group');
+      if (boxEl) {
+        e.stopPropagation();
+        const idx = parseInt(boxEl.getAttribute('data-index'), 10);
+        selectElement('box', idx);
+        const box = diagramItems[idx];
+        interaction = {
+          mode: 'move', index: idx,
+          startMouseX: e.clientX, startMouseY: e.clientY,
+          origX: getBoxX(box), origY: getBoxY(box)
+        };
+        return;
+      }
+
+      // 3. Clicked on an arrow or its label?
+      const arrowEl = e.target.closest('.arrow-hit');
+      if (arrowEl) {
+        e.stopPropagation();
+        const idx = parseInt(arrowEl.getAttribute('data-index'), 10);
+        selectElement('arrow', idx);
+        return;
+      }
+
+      // 4. Clicked on empty canvas -> Start pan
+      interaction = {
+        mode: 'pan',
+        startMouseX: e.clientX, startMouseY: e.clientY,
+        origPanX: panX, origPanY: panY
+      };
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!interaction) return;
+      const dxScreen = e.clientX - interaction.startMouseX;
+      const dyScreen = e.clientY - interaction.startMouseY;
+      if (Math.abs(dxScreen) > 2 || Math.abs(dyScreen) > 2) didDrag = true;
+
+      if (interaction.mode === 'pan') {
+        panX = interaction.origPanX + dxScreen;
+        panY = interaction.origPanY + dyScreen;
+        applyTransform();
+      } else if (interaction.mode === 'move') {
+        const box = diagramItems[interaction.index];
+        const nx = Math.round(interaction.origX + dxScreen / scale);
+        const ny = Math.round(interaction.origY + dyScreen / scale);
+        setBoxPos(box, nx, ny);
+        commitVisualChange(false);
+        const ix = document.getElementById('propBoxX');
+        const iy = document.getElementById('propBoxY');
+        if (ix) ix.value = nx;
+        if (iy) iy.value = ny;
+      } else if (interaction.mode === 'resize') {
+        const box = diagramItems[interaction.index];
+        const dx = dxScreen / scale;
+        const dy = dyScreen / scale;
+        const minW = 120, minH = 80;
+        let newX = interaction.origX, newY = interaction.origY;
+        let newW = interaction.origW, newH = interaction.origH;
+
+        if (interaction.dir.includes('e')) newW = Math.max(minW, Math.round(interaction.origW + dx));
+        if (interaction.dir.includes('s')) newH = Math.max(minH, Math.round(interaction.origH + dy));
+        if (interaction.dir.includes('w')) {
+          const proposedW = Math.round(interaction.origW - dx);
+          if (proposedW >= minW) { newW = proposedW; newX = Math.round(interaction.origX + dx); }
+        }
+        if (interaction.dir.includes('n')) {
+          const proposedH = Math.round(interaction.origH - dy);
+          if (proposedH >= minH) { newH = proposedH; newY = Math.round(interaction.origY + dy); }
+        }
+
+        setBoxPos(box, newX, newY);
+        setBoxSize(box, newW, newH);
+        commitVisualChange(false);
+        const ix = document.getElementById('propBoxX'), iy = document.getElementById('propBoxY');
+        const iw = document.getElementById('propBoxW'), ih = document.getElementById('propBoxH');
+        if (ix) ix.value = newX;
+        if (iy) iy.value = newY;
+        if (iw) iw.value = newW;
+        if (ih) ih.value = newH;
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!interaction) return;
+      if (interaction.mode === 'pan' && !didDrag) {
+        clearSelection();
+      }
+      interaction = null;
+    });
+
+    viewport.addEventListener('wheel', (e) => {
+      if (!currentSvgElement) return;
+      e.preventDefault();
+      scale = Math.max(0.15, Math.min(3, scale * (e.deltaY < 0 ? 1.08 : 0.92)));
+      applyTransform();
+    }, { passive: false });
+
+    // =========================================================================
+    // 7. CONTEXTUAL PROPERTIES SHEET (RIGHT PANE)
+    // =========================================================================
+    function getAllBoxes() {
+      return diagramItems
+        .map((item, index) => ({ item, index }))
+        .filter(e => detectEntityKind(e.item) === 'box');
+    }
+
+    function renderPropertiesPanel() {
+      if (!selectedItem || !diagramItems[selectedItem.index]) {
+        propertiesPane.classList.add('hidden');
+        return;
+      }
+      propertiesPane.classList.remove('hidden');
+      const item = diagramItems[selectedItem.index];
+
+      if (selectedItem.kind === 'box') {
+        propBadge.textContent = 'Box';
+        propBadge.className = 'px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-md bg-blue-100 text-blue-700';
+        propTitle.textContent = item.title || item.id;
+        renderBoxProperties(item, selectedItem.index);
+      } else {
+        propBadge.textContent = 'Arrow';
+        propBadge.className = 'px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-md bg-emerald-100 text-emerald-700';
+        propTitle.textContent = `${item.source} ${getArrowType(item)} ${item.target}`;
+        renderArrowProperties(item, selectedItem.index);
+      }
+    }
+
+    function renderBoxProperties(box, boxIndex) {
+      const allBoxes = getAllBoxes();
+      const connectedArrows = diagramItems
+        .map((it, idx) => ({ it, idx }))
+        .filter(e => detectEntityKind(e.it) === 'arrow' && (e.it.source === box.id || e.it.target === box.id));
+
+      const quickPaletteHtml = QUICK_COLORS.map(c =>
+        `<button type="button" data-color="${c.hex}" title="${c.name}" class="quick-color-btn w-6 h-6 rounded-md border border-slate-300 shadow-xs hover:scale-110 transition" style="background:${c.hex}"></button>`
+      ).join('');
+
+      const itemsHtml = (box.items || []).map((el, i) => `
+        <div class="flex items-center gap-1.5">
+          <input type="text" data-el-idx="${i}" value="${escapeHtml(el)}" class="prop-box-el flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-xs" />
+          <button type="button" data-del-el="${i}" title="Remove" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">✕</button>
+        </div>
+      `).join('');
+
+      const arrowsListHtml = connectedArrows.length === 0
+        ? `<p class="text-slate-400 italic text-[11px]">No arrows connected to this box.</p>`
+        : connectedArrows.map(({ it, idx }) => {
+            const isOut = it.source === box.id;
+            const otherId = isOut ? it.target : it.source;
+            const otherBox = allBoxes.find(b => b.item.id === otherId);
+            const otherLabel = otherBox ? `${otherId} (${otherBox.item.title})` : otherId;
+            const t = getArrowType(it);
+            let dirBadge = t === '<->' ? 'Bidirectional <->' : ((isOut && t === '->') || (!isOut && t === '<-') ? 'Outgoing ->' : 'Incoming <-');
+            return `
+              <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 hover:border-blue-400 bg-slate-50 cursor-pointer transition group" data-select-arrow="${idx}">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${escapeHtml(it.color)}"></span>
+                    <span class="font-semibold text-slate-800 truncate">${escapeHtml(otherLabel)}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">${dirBadge} · ${(it.items || []).length} items</div>
+                </div>
+                <button type="button" data-del-arrow="${idx}" title="Delete arrow" class="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition">✕</button>
+              </div>
+            `;
+          }).join('');
+
+      const otherBoxesOptions = allBoxes
+        .filter(b => b.item.id !== box.id)
+        .map(b => `<option value="${escapeHtml(b.item.id)}">${escapeHtml(b.item.id)} — ${escapeHtml(b.item.title)}</option>`)
+        .join('');
+
+      propertiesContent.innerHTML = `
+        <!-- ID & Title -->
+        <div class="space-y-2.5">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">ID (unique)</label>
+            <input id="propBoxId" type="text" value="${escapeHtml(box.id)}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono-code focus:outline-none focus:border-blue-500" />
+            <p id="propIdError" class="hidden text-[11px] text-red-600 mt-1"></p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Title</label>
+            <input id="propBoxTitle" type="text" value="${escapeHtml(box.title)}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+        </div>
+
+        <!-- Position & Size -->
+        <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Position X (px)</label>
+            <input id="propBoxX" type="number" value="${getBoxX(box)}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Position Y (px)</label>
+            <input id="propBoxY" type="number" value="${getBoxY(box)}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Width W (px)</label>
+            <input id="propBoxW" type="number" min="80" placeholder="Auto" value="${getBoxW(box) !== undefined ? getBoxW(box) : ''}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Height H (px)</label>
+            <input id="propBoxH" type="number" min="60" placeholder="Auto" value="${getBoxH(box) !== undefined ? getBoxH(box) : ''}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+          <div class="col-span-2 flex justify-end">
+            <button id="btnAutoSize" type="button" class="text-[11px] font-medium text-blue-600 hover:underline">Reset to auto size</button>
+          </div>
+        </div>
+
+        <!-- Border Color -->
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="block font-semibold text-slate-700">Border Color</label>
+          <div class="flex items-center gap-2">
+            <input id="propBoxColorPicker" type="color" value="${colorToHex(box.color)}" class="w-9 h-8 rounded cursor-pointer border border-slate-200 p-0.5 bg-white" />
+            <input id="propBoxColorText" type="text" value="${escapeHtml(box.color)}" class="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono-code focus:outline-none focus:border-blue-500" />
+          </div>
+          <div class="flex items-center gap-1.5">${quickPaletteHtml}</div>
+        </div>
+
+        <!-- Inner Items -->
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-semibold text-slate-700">Inner Items</label>
+            <button id="btnAddBoxEl" type="button" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700">+ Add item</button>
+          </div>
+          <div class="space-y-1.5">${itemsHtml || '<p class="text-slate-400 italic text-[11px]">No inner items.</p>'}</div>
+        </div>
+
+        <!-- Bottom Icon (Base64) -->
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="block font-semibold text-slate-700">Bottom Icon (Base64)</label>
+          ${box.icon ? `<div class="flex items-center justify-between p-2 bg-slate-50 border border-slate-200 rounded-lg"><img src="${normalizeBase64Image(box.icon)}" class="h-10 max-w-[140px] object-contain" alt="Icon" /><button id="btnRemoveIcon" type="button" class="text-[11px] font-semibold text-red-600 hover:underline">Remove icon</button></div>` : ''}
+          <label class="block text-center py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg cursor-pointer transition">
+            Upload image (PNG, JPG, SVG)
+            <input id="propIconFile" type="file" accept="image/png,image/jpeg,image/svg+xml" class="hidden" />
+          </label>
+          <input id="propIconText" type="text" placeholder="Or paste data:image/...;base64,..." value="${escapeHtml(box.icon || '')}" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono-code text-[11px] focus:outline-none focus:border-blue-500" />
+        </div>
+
+        <!-- Connected Arrows -->
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="block font-semibold text-slate-700">Connected Arrows (${connectedArrows.length})</label>
+          <div class="space-y-1.5">${arrowsListHtml}</div>
+          ${otherBoxesOptions ? `
+            <div class="p-2.5 bg-blue-50/70 border border-blue-100 rounded-xl space-y-2 mt-2">
+              <div class="text-[11px] font-semibold text-blue-800">Connect new arrow</div>
+              <select id="newArrowTarget" class="w-full px-2 py-1.5 bg-white border border-blue-200 rounded-lg text-xs">${otherBoxesOptions}</select>
+              <div class="flex gap-1.5">
+                <select id="newArrowType" class="px-2 py-1.5 bg-white border border-blue-200 rounded-lg text-xs">
+                  <option value="->">Outgoing (->)</option>
+                  <option value="<-">Incoming (<-)</option>
+                  <option value="<->">Bidirectional (<->)</option>
+                </select>
+                <button id="btnAddConnectedArrow" type="button" class="flex-1 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition">+ Add arrow</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Delete Box -->
+        <div class="pt-3 border-t border-slate-200">
+          <button id="btnDeleteBox" type="button" class="w-full py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl transition">Delete Box</button>
+        </div>
+      `;
+
+      // --- Box Property Event Listeners ---
+      const idInput = document.getElementById('propBoxId');
+      const idErr = document.getElementById('propIdError');
+      idInput.addEventListener('change', () => {
+        const newId = idInput.value.trim();
+        if (!newId) {
+          idErr.textContent = 'ID cannot be empty.'; idErr.classList.remove('hidden');
+          idInput.value = box.id; return;
+        }
+        const dup = allBoxes.some(b => b.index !== boxIndex && b.item.id === newId);
+        if (dup) {
+          idErr.textContent = `ID "${newId}" already exists.`; idErr.classList.remove('hidden');
+          idInput.value = box.id; return;
+        }
+        idErr.classList.add('hidden');
+        const oldId = box.id;
+        box.id = newId;
+        // Update references in connected arrows
+        diagramItems.forEach(it => {
+          if (detectEntityKind(it) === 'arrow') {
+            if (it.source === oldId) it.source = newId;
+            if (it.target === oldId) it.target = newId;
+          }
+        });
+        commitVisualChange(true);
+      });
+
+      document.getElementById('propBoxTitle').addEventListener('input', (e) => {
+        box.title = e.target.value;
+        propTitle.textContent = box.title || box.id;
+        commitVisualChange(false);
+      });
+      document.getElementById('propBoxX').addEventListener('input', (e) => {
+        const v = parseInt(e.target.value, 10);
+        if (Number.isFinite(v)) { setBoxPos(box, v, getBoxY(box)); commitVisualChange(false); }
+      });
+      document.getElementById('propBoxY').addEventListener('input', (e) => {
+        const v = parseInt(e.target.value, 10);
+        if (Number.isFinite(v)) { setBoxPos(box, getBoxX(box), v); commitVisualChange(false); }
+      });
+      document.getElementById('propBoxW').addEventListener('input', (e) => {
+        if (e.target.value === '') { setBoxSize(box, undefined, getBoxH(box)); commitVisualChange(false); return; }
+        const v = parseInt(e.target.value, 10);
+        if (Number.isFinite(v) && v >= 80) { setBoxSize(box, v, getBoxH(box)); commitVisualChange(false); }
+      });
+      document.getElementById('propBoxH').addEventListener('input', (e) => {
+        if (e.target.value === '') { setBoxSize(box, getBoxW(box), undefined); commitVisualChange(false); return; }
+        const v = parseInt(e.target.value, 10);
+        if (Number.isFinite(v) && v >= 60) { setBoxSize(box, getBoxW(box), v); commitVisualChange(false); }
+      });
+      document.getElementById('btnAutoSize').addEventListener('click', () => {
+        setBoxSize(box, undefined, undefined); commitVisualChange(true);
+      });
+
+      const colorPicker = document.getElementById('propBoxColorPicker');
+      const colorText = document.getElementById('propBoxColorText');
+      colorPicker.addEventListener('input', (e) => {
+        box.color = e.target.value; colorText.value = e.target.value; commitVisualChange(false);
+      });
+      colorText.addEventListener('input', (e) => {
+        if (isValidCSSColor(e.target.value)) {
+          box.color = e.target.value.trim(); colorPicker.value = colorToHex(box.color); commitVisualChange(false);
+        }
+      });
+      propertiesContent.querySelectorAll('.quick-color-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          box.color = btn.getAttribute('data-color');
+          colorPicker.value = box.color; colorText.value = box.color;
+          commitVisualChange(false);
+        });
+      });
+
+      document.getElementById('btnAddBoxEl').addEventListener('click', () => {
+        if (!Array.isArray(box.items)) box.items = [];
+        box.items.push('New item');
+        commitVisualChange(true);
+      });
+      propertiesContent.querySelectorAll('.prop-box-el').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          box.items[parseInt(inp.getAttribute('data-el-idx'), 10)] = e.target.value;
+          commitVisualChange(false);
+        });
+      });
+      propertiesContent.querySelectorAll('[data-del-el]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          box.items.splice(parseInt(btn.getAttribute('data-del-el'), 10), 1);
+          commitVisualChange(true);
+        });
+      });
+
+      const btnRemoveIcon = document.getElementById('btnRemoveIcon');
+      if (btnRemoveIcon) btnRemoveIcon.addEventListener('click', () => { delete box.icon; commitVisualChange(true); });
+      document.getElementById('propIconFile').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => { box.icon = reader.result; commitVisualChange(true); };
+        reader.readAsDataURL(file);
+      });
+      document.getElementById('propIconText').addEventListener('change', (e) => {
+        const val = e.target.value.trim();
+        if (val) box.icon = val; else delete box.icon;
+        commitVisualChange(true);
+      });
+
+      propertiesContent.querySelectorAll('[data-select-arrow]').forEach(row => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('[data-del-arrow]')) return;
+          selectElement('arrow', parseInt(row.getAttribute('data-select-arrow'), 10));
+        });
+      });
+      propertiesContent.querySelectorAll('[data-del-arrow]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const aIdx = parseInt(btn.getAttribute('data-del-arrow'), 10);
+          diagramItems.splice(aIdx, 1);
+          if (aIdx < selectedItem.index) selectedItem.index--;
+          commitVisualChange(true);
+        });
+      });
+
+      const btnAddConn = document.getElementById('btnAddConnectedArrow');
+      if (btnAddConn) {
+        btnAddConn.addEventListener('click', () => {
+          const targetId = document.getElementById('newArrowTarget').value;
+          const arrowType = document.getElementById('newArrowType').value;
+          diagramItems.push({ type: 'arrow', source: box.id, target: targetId, arrowType, color: box.color || '#00a651', items: [] });
+          commitVisualChange(true);
+          showToast('Arrow added');
+        });
+      }
+
+      document.getElementById('btnDeleteBox').addEventListener('click', () => {
+        const idToRemove = box.id;
+        diagramItems = diagramItems.filter((it, i) => {
+          if (i === boxIndex) return false;
+          if (detectEntityKind(it) === 'arrow' && (it.source === idToRemove || it.target === idToRemove)) return false;
+          return true;
+        });
+        selectedItem = null;
+        commitVisualChange(true);
+        showToast('Box and connected arrows deleted');
+      });
+    }
+
+    function renderArrowProperties(arrow, arrowIndex) {
+      const allBoxes = getAllBoxes();
+      const boxOptions = (selectedId) => allBoxes.map(b =>
+        `<option value="${escapeHtml(b.item.id)}" ${b.item.id === selectedId ? 'selected' : ''}>${escapeHtml(b.item.id)} — ${escapeHtml(b.item.title)}</option>`
+      ).join('');
+
+      const curType = getArrowType(arrow);
+      const quickPaletteHtml = QUICK_COLORS.map(c =>
+        `<button type="button" data-color="${c.hex}" title="${c.name}" class="quick-color-btn w-6 h-6 rounded-md border border-slate-300 shadow-xs hover:scale-110 transition" style="background:${c.hex}"></button>`
+      ).join('');
+
+      const itemsHtml = (arrow.items || []).map((el, i) => `
+        <div class="flex items-center gap-1.5">
+          <input type="text" data-el-idx="${i}" value="${escapeHtml(el)}" class="prop-arrow-el flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-xs" />
+          <button type="button" data-del-el="${i}" title="Remove" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">✕</button>
+        </div>
+      `).join('');
+
+      propertiesContent.innerHTML = `
+        <div class="space-y-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Source ID</label>
+            <select id="propArrowSource" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">${boxOptions(arrow.source)}</select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Target ID</label>
+            <select id="propArrowTarget" class="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">${boxOptions(arrow.target)}</select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Arrow Type</label>
+            <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+              <button type="button" data-arrow-type="->" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">-></button>
+              <button type="button" data-arrow-type="<-" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '<-' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"><-</button>
+              <button type="button" data-arrow-type="<->" class="arrow-type-btn py-1.5 rounded-lg font-semibold transition ${curType === '<->' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}"><-></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="block font-semibold text-slate-700">Color</label>
+          <div class="flex items-center gap-2">
+            <input id="propArrowColorPicker" type="color" value="${colorToHex(arrow.color)}" class="w-9 h-8 rounded cursor-pointer border border-slate-200 p-0.5 bg-white" />
+            <input id="propArrowColorText" type="text" value="${escapeHtml(arrow.color)}" class="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono-code focus:outline-none focus:border-blue-500" />
+          </div>
+          <div class="flex items-center gap-1.5">${quickPaletteHtml}</div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-semibold text-slate-700">Items List</label>
+            <button id="btnAddArrowEl" type="button" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700">+ Add item</button>
+          </div>
+          <div class="space-y-1.5">${itemsHtml || '<p class="text-slate-400 italic text-[11px]">No labels on this arrow.</p>'}</div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200">
+          <button id="btnDeleteArrow" type="button" class="w-full py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl transition">Delete Arrow</button>
+        </div>
+      `;
+
+      document.getElementById('propArrowSource').addEventListener('change', (e) => { arrow.source = e.target.value; commitVisualChange(true); });
+      document.getElementById('propArrowTarget').addEventListener('change', (e) => { arrow.target = e.target.value; commitVisualChange(true); });
+      propertiesContent.querySelectorAll('.arrow-type-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = btn.getAttribute('data-arrow-type');
+          if (arrow.arrowType !== undefined || arrow.type === 'arrow') {
+            arrow.arrowType = val;
+          } else {
+            arrow.type = val;
+          }
+          commitVisualChange(true);
+        });
+      });
+
+      const colorPicker = document.getElementById('propArrowColorPicker');
+      const colorText = document.getElementById('propArrowColorText');
+      colorPicker.addEventListener('input', (e) => { arrow.color = e.target.value; colorText.value = e.target.value; commitVisualChange(false); });
+      colorText.addEventListener('input', (e) => {
+        if (isValidCSSColor(e.target.value)) { arrow.color = e.target.value.trim(); colorPicker.value = colorToHex(arrow.color); commitVisualChange(false); }
+      });
+      propertiesContent.querySelectorAll('.quick-color-btn').forEach(btn => {
+        btn.addEventListener('click', () => { arrow.color = btn.getAttribute('data-color'); colorPicker.value = arrow.color; colorText.value = arrow.color; commitVisualChange(false); });
+      });
+
+      document.getElementById('btnAddArrowEl').addEventListener('click', () => {
+        if (!Array.isArray(arrow.items)) arrow.items = [];
+        arrow.items.push('New data flow');
+        commitVisualChange(true);
+      });
+      propertiesContent.querySelectorAll('.prop-arrow-el').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          arrow.items[parseInt(inp.getAttribute('data-el-idx'), 10)] = e.target.value;
+          commitVisualChange(false);
+        });
+      });
+      propertiesContent.querySelectorAll('[data-del-el]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          arrow.items.splice(parseInt(btn.getAttribute('data-del-el'), 10), 1);
+          commitVisualChange(true);
+        });
+      });
+      document.getElementById('btnDeleteArrow').addEventListener('click', () => {
+        diagramItems.splice(arrowIndex, 1);
+        selectedItem = null;
+        commitVisualChange(true);
+        showToast('Arrow deleted');
+      });
+    }
+
+    // =========================================================================
+    // 8. TOOLBAR ACTIONS, CLEAN EXPORTS & EDITOR EVENTS
+    // =========================================================================
+    document.getElementById('btnAddBox').addEventListener('click', () => {
+      const existingIds = new Set(getAllBoxes().map(b => b.item.id));
+      let n = existingIds.size + 1;
+      while (existingIds.has(`box_${n}`)) n++;
+      const newBox = {
+        type: 'box',
+        id: `box_${n}`,
+        title: `System ${n}`,
+        position: {
+          x: Math.round(currentSvgViewBox.x + 120 + (n % 5) * 30),
+          y: Math.round(currentSvgViewBox.y + 120 + (n % 5) * 30)
+        },
+        size: { w: 200, h: 130 },
+        color: '#0b4f8a',
+        items: ['Item 1']
+      };
+      diagramItems.push(newBox);
+      selectedItem = { kind: 'box', index: diagramItems.length - 1 };
+      commitVisualChange(true);
+      showToast(`Box "${newBox.id}" added`);
+    });
+
+    document.getElementById('btnAddArrow').addEventListener('click', () => {
+      const boxes = getAllBoxes();
+      if (boxes.length < 2) {
+        showToast('You need at least 2 boxes to add an arrow.', 'error');
+        return;
+      }
+      const newArrow = {
+        type: 'arrow',
+        source: boxes[0].item.id,
+        target: boxes[1].item.id,
+        arrowType: '->',
+        color: '#00a651',
+        items: ['New flow']
+      };
+      diagramItems.push(newArrow);
+      selectedItem = { kind: 'arrow', index: diagramItems.length - 1 };
+      commitVisualChange(true);
+      showToast('Arrow added');
+    });
+
+    document.getElementById('btnCloseProps').addEventListener('click', clearSelection);
+    document.getElementById('btnZoomIn').addEventListener('click', () => { scale = Math.min(3, scale * 1.15); applyTransform(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { scale = Math.max(0.15, scale / 1.15); applyTransform(); });
+    document.getElementById('btnZoomFit').addEventListener('click', fitDiagramToViewport);
+
+    document.getElementById('btnToggleGrid').addEventListener('click', (e) => {
+      centerPane.classList.toggle('show-grid');
+      e.target.classList.toggle('bg-white');
+      e.target.classList.toggle('shadow-xs');
+    });
+
+    document.getElementById('btnToggleEditor').addEventListener('click', () => {
+      leftPane.classList.toggle('hidden');
+      resizer.classList.toggle('hidden');
+    });
+
+    document.getElementById('btnFormat').addEventListener('click', () => {
+      try {
+        jsonEditor.value = JSON.stringify(JSON.parse(jsonEditor.value), null, 2);
+        parseEditorAndRender(false);
+        showToast('JSON formatted');
+      } catch {
+        showToast('Fix syntax errors before formatting.', 'error');
+      }
+    });
+
+    document.getElementById('btnCopyCode').addEventListener('click', () => {
+      const code = jsonEditor.value;
+      if (!code.trim()) {
+        showToast('Editor is empty.', 'error');
+        return;
+      }
+      const tempTextarea = document.createElement('textarea');
+      tempTextarea.value = code;
+      tempTextarea.style.position = 'fixed';
+      tempTextarea.style.top = '-9999px';
+      tempTextarea.style.left = '-9999px';
+      document.body.appendChild(tempTextarea);
+      tempTextarea.focus();
+      tempTextarea.select();
+      try {
+        const ok = document.execCommand('copy');
+        if (ok) showToast('JSON code copied to clipboard');
+        else showToast('Could not copy JSON code.', 'error');
+      } catch {
+        showToast('Could not copy JSON code.', 'error');
+      } finally {
+        tempTextarea.remove();
+      }
+    });
+    jsonEditor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = jsonEditor.selectionStart, end = jsonEditor.selectionEnd;
+        jsonEditor.value = jsonEditor.value.substring(0, s) + '  ' + jsonEditor.value.substring(end);
+        jsonEditor.selectionStart = jsonEditor.selectionEnd = s + 2;
+        parseEditorAndRender(false);
+      }
+    });
+    let debounceTimer = null;
+    jsonEditor.addEventListener('input', () => {
+      updateLineNumbers();
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => parseEditorAndRender(false), 120);
+    });
+
+    // --- Left Pane Resizer ---
+    let isResizingPane = false;
+    resizer.addEventListener('mousedown', () => { isResizingPane = true; resizer.classList.add('dragging'); document.body.style.cursor = 'col-resize'; });
+    window.addEventListener('mousemove', (e) => {
+      if (!isResizingPane) return;
+      const w = Math.max(240, Math.min(window.innerWidth * 0.55, e.clientX));
+      leftPane.style.width = `${w}px`;
+    });
+    window.addEventListener('mouseup', () => {
+      if (isResizingPane) { isResizingPane = false; resizer.classList.remove('dragging'); document.body.style.cursor = ''; }
+    });
+
+    // =========================================================================
+    // 9. INITIALIZATION
+    // =========================================================================
+    const APP_VERSION = '1.0.0';
+
+    function initVersionLabel() {
+      const versionLabel = document.getElementById('versionLabel');
+      const versionTooltip = document.getElementById('versionTooltip');
+      if (!versionLabel || !versionTooltip) return;
+
+      const tailwindVer = (window.tailwind && window.tailwind.version)
+        ? `v${window.tailwind.version} (Play CDN)`
+        : 'v3.x (Play CDN)';
+
+      const libraries = [
+        { name: 'Tailwind CSS', version: tailwindVer },
+        { name: 'Google Fonts', version: 'CSS2 (Inter & JetBrains Mono)' },
+        { name: 'SVG / Canvas Engine', version: 'Native Browser API (Vanilla JS)' }
+      ];
+
+      versionLabel.textContent = `v${APP_VERSION}`;
+      versionLabel.title = [
+        `ArchDiagram JSON v${APP_VERSION}`,
+        'Libraries:',
+        ...libraries.map(lib => `• ${lib.name}: ${lib.version}`)
+      ].join('\n');
+
+      versionTooltip.innerHTML = `
+        <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-700">
+          <span class="font-bold text-white">ArchDiagram JSON</span>
+          <span class="font-mono-code text-emerald-400 font-semibold">v${escapeHtml(APP_VERSION)}</span>
+        </div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Used Libraries</div>
+        <ul class="space-y-1">
+          ${libraries.map(lib => `
+            <li class="flex items-start justify-between gap-2">
+              <span class="text-slate-300">${escapeHtml(lib.name)}</span>
+              <span class="font-mono-code text-slate-400 text-right">${escapeHtml(lib.version)}</span>
+            </li>
+          `).join('')}
+        </ul>
+      `;
+    }
+
+    window.addEventListener('load', () => {
+      initVersionLabel();
+      jsonEditor.value = JSON.stringify(DEFAULT_DIAGRAM_DATA, null, 2);
+      parseEditorAndRender(true);
+    });
+  </script>
+</body>
+</html>
