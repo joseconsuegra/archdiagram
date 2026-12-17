@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArchDiagram JSON — Visual &amp; Code Editor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzI1NjNlYiIvPjxyZWN0IHg9IjUiIHk9IjUiIHdpZHRoPSI5IiBoZWlnaHQ9IjkiIHJ4PSIyIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMi41Ii8+PHJlY3QgeD0iMTgiIHk9IjE4IiB3aWR0aD0iOSIgaGVpZ2h0PSI5IiByeD0iMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNSIvPjxwYXRoIGQ9Ik0xNCA5LjVoNmEyIDIgMCAwIDEgMiAyVjE4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMi41Ii8+PC9zdmc+" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2270,14 +2271,18 @@
       }
     });
 
-    document.getElementById('btnCopyCode').addEventListener('click', () => {
-      const code = jsonEditor.value;
-      if (!code.trim()) {
-        showToast('Editor is empty.', 'error');
-        return;
+    async function copyTextToClipboard(text, successMsg, errorMsg) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(successMsg);
+          return;
+        } catch {
+          // Fall back to execCommand below
+        }
       }
       const tempTextarea = document.createElement('textarea');
-      tempTextarea.value = code;
+      tempTextarea.value = text;
       tempTextarea.style.position = 'fixed';
       tempTextarea.style.top = '-9999px';
       tempTextarea.style.left = '-9999px';
@@ -2286,12 +2291,191 @@
       tempTextarea.select();
       try {
         const ok = document.execCommand('copy');
-        if (ok) showToast('JSON code copied to clipboard');
-        else showToast('Could not copy JSON code.', 'error');
+        if (ok) showToast(successMsg);
+        else showToast(errorMsg, 'error');
       } catch {
-        showToast('Could not copy JSON code.', 'error');
+        showToast(errorMsg, 'error');
       } finally {
         tempTextarea.remove();
+      }
+    }
+
+    document.getElementById('btnCopyCode').addEventListener('click', () => {
+      const code = jsonEditor.value;
+      if (!code.trim()) {
+        showToast('Editor is empty.', 'error');
+        return;
+      }
+      copyTextToClipboard(code, 'JSON code copied to clipboard', 'Could not copy JSON code.');
+    });
+
+    function getCleanSvgString() {
+      const validation = validateDiagramData(diagramItems, jsonEditor.value);
+      if (!validation.valid) return null;
+      const cleanSvg = buildDiagramSVG(validation.boxes, validation.arrows, true);
+      return new XMLSerializer().serializeToString(cleanSvg);
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportToCanvas() {
+      return new Promise((resolve, reject) => {
+        const svgString = getCleanSvgString();
+        if (!svgString) {
+          reject(new Error('Invalid diagram'));
+          return;
+        }
+        const scaleFactor = 2;
+        const w = currentSvgViewBox.w || 1200;
+        const h = currentSvgViewBox.h || 800;
+        const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = w * scaleFactor;
+          canvas.height = h * scaleFactor;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('Failed to render SVG to canvas'));
+        };
+        img.src = url;
+      });
+    }
+
+    document.getElementById('btnDownloadSVG').addEventListener('click', () => {
+      const svgString = getCleanSvgString();
+      if (!svgString) {
+        showToast('Fix errors before exporting.', 'error');
+        return;
+      }
+      downloadBlob(new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }), 'architecture-diagram.svg');
+      showToast('SVG downloaded');
+    });
+
+    document.getElementById('btnDownloadPNG').addEventListener('click', async () => {
+      if (!currentSvgElement) {
+        showToast('Fix errors before exporting.', 'error');
+        return;
+      }
+      try {
+        const canvas = await exportToCanvas();
+        canvas.toBlob(blob => {
+          if (blob) {
+            downloadBlob(blob, 'architecture-diagram.png');
+            showToast('PNG downloaded');
+          } else {
+            showToast('Could not generate PNG.', 'error');
+          }
+        }, 'image/png');
+      } catch {
+        showToast('Error exporting PNG.', 'error');
+      }
+    });
+
+    document.getElementById('btnDownloadJPG').addEventListener('click', async () => {
+      if (!currentSvgElement) {
+        showToast('Fix errors before exporting.', 'error');
+        return;
+      }
+      try {
+        const canvas = await exportToCanvas();
+        canvas.toBlob(blob => {
+          if (blob) {
+            downloadBlob(blob, 'architecture-diagram.jpg');
+            showToast('JPG downloaded');
+          } else {
+            showToast('Could not generate JPG.', 'error');
+          }
+        }, 'image/jpeg', 0.95);
+      } catch {
+        showToast('Error exporting JPG.', 'error');
+      }
+    });
+
+    document.getElementById('btnCopyClipboard').addEventListener('click', async () => {
+      if (!currentSvgElement) {
+        showToast('No valid diagram to copy.', 'error');
+        return;
+      }
+      if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+        showToast('Image clipboard requires HTTPS or localhost. Use PNG/SVG download instead.', 'error');
+        return;
+      }
+      try {
+        const blobPromise = exportToCanvas().then(canvas => new Promise((resolve, reject) => {
+          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Failed to create PNG blob')), 'image/png');
+        }));
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+        } catch {
+          const blob = await blobPromise;
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        }
+        showToast('Diagram image copied to clipboard');
+      } catch {
+        showToast('Could not copy image to clipboard. Check browser permissions or use PNG download.', 'error');
+      }
+    });
+
+    // --- Modals (Guide & Base64 Converter) ---
+    const modalGuide = document.getElementById('modalGuide');
+    const modalBase64 = document.getElementById('modalBase64');
+    document.getElementById('btnGuide').addEventListener('click', () => modalGuide.classList.remove('hidden'));
+    document.getElementById('btnBase64Tool').addEventListener('click', () => modalBase64.classList.remove('hidden'));
+    document.querySelectorAll('.close-modal').forEach(btn => {
+      btn.addEventListener('click', () => {
+        modalGuide.classList.add('hidden');
+        modalBase64.classList.add('hidden');
+      });
+    });
+    [modalGuide, modalBase64].forEach(modal => {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.add('hidden');
+      });
+    });
+
+    document.getElementById('base64FileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        document.getElementById('base64Output').value = reader.result;
+        document.getElementById('base64PreviewImg').src = reader.result;
+        document.getElementById('base64PreviewWrap').classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('btnCopyBase64').addEventListener('click', () => {
+      const val = document.getElementById('base64Output').value;
+      if (!val) {
+        showToast('Select an image first.', 'error');
+        return;
+      }
+      copyTextToClipboard(val, 'Base64 string copied to clipboard', 'Could not copy Base64 string.');
+    });
+
+    jsonEditor.addEventListener('scroll', () => {
+      lineNumbers.scrollTop = jsonEditor.scrollTop;
+      if (highlightedErrorLine !== null) {
+        errorHighlightBar.style.top = `${14 + (highlightedErrorLine - 1) * 20 - jsonEditor.scrollTop}px`;
       }
     });
     jsonEditor.addEventListener('keydown', (e) => {
